@@ -8,7 +8,7 @@
 PRODUCT_NAME = gym_log
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.example.gymLog
+PRODUCT_BUNDLE_IDENTIFIER = com.lftup
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2025 com.example. All rights reserved.
