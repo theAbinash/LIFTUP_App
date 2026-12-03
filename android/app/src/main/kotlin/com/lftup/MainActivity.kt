@@ -1,4 +1,4 @@
-package com.example.gym_log
+package com.lftup
 
 import io.flutter.embedding.android.FlutterActivity
 
