@@ -5,13 +5,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:liftup/core/errors/error_cubit.dart';
 import 'package:liftup/core/session/session_manager.dart';
-import 'package:liftup/core/utils/logger.dart';
 import 'package:liftup/core/utils/validators.dart';
 import 'package:liftup/core/widgets/app_scaffold.dart';
 import 'package:liftup/core/widgets/custom_textformfield.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_event.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_state.dart';
+import 'package:liftup/feature/auth/presentation/pages/phone_auth_page.dart';
 import 'package:liftup/feature/home/presentation/pages/home_layout_page.dart';
 
 class LoginPage extends StatefulWidget {
@@ -43,10 +43,21 @@ class _LoginPage extends State<LoginPage> {
       body: BlocConsumer<AuthBloc, AuthState>(
         listener: (context, state) async {
           if (state is AuthSuccess) {
-             await SessionManager.saveUserId(state.user.id!);
-             Navigator.pushReplacement(
+            if (state.user.id != null) {
+              await SessionManager.saveUserId(state.user.id!);
+            }
+            if (!context.mounted) return;
+            Navigator.pushAndRemoveUntil(
               context,
-              MaterialPageRoute(builder: (context) => const HomeLayoutPage()),);
+              MaterialPageRoute(builder: (context) => const HomeLayoutPage()),
+              (route) => false,
+            );
+          } else if (state is AuthPasswordResetSent) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Password reset email sent to ${state.email}'),
+              ),
+            );
           } else if (state is AuthFailure) {
             context.read<ErrorCubit>().showError(state.error);
           }
@@ -115,7 +126,15 @@ class _LoginPage extends State<LoginPage> {
                         ),
                         recognizer: TapGestureRecognizer()
                           ..onTap = () {
-                            AppLogger.log("forgot password pressed");
+                            final emailText = _emailController.text.trim();
+                            if (emailText.isEmpty) {
+                              context.read<ErrorCubit>().showError(
+                                  'Enter your email address first.');
+                              return;
+                            }
+                            context
+                                .read<AuthBloc>()
+                                .add(AuthPasswordResetRequested(emailText));
                           },
                       ),
                     
@@ -154,7 +173,56 @@ class _LoginPage extends State<LoginPage> {
                         ),
                     ),
                     ),
-                )
+                ),
+
+                SizedBox(height: 16.h),
+
+                SizedBox(
+                  width: double.infinity,
+                  height: 38.h,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      context.read<AuthBloc>().add(AuthGoogleSignInRequested());
+                    },
+                    icon: const Icon(Icons.g_mobiledata, size: 26),
+                    label: Text(
+                      "Continue with Google",
+                      style: TextStyle(fontSize: 15.sp),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12.r),
+                      ),
+                    ),
+                  ),
+                ),
+
+                SizedBox(height: 10.h),
+
+                SizedBox(
+                  width: double.infinity,
+                  height: 38.h,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const PhoneAuthPage(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.phone_outlined, size: 20),
+                    label: Text(
+                      "Sign in with Phone",
+                      style: TextStyle(fontSize: 15.sp),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12.r),
+                      ),
+                    ),
+                  ),
+                ),
               ],
             )
           ),

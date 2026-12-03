@@ -1,0 +1,89 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable) - matches document ID and request.auth.uid
+//   - email: string (optional, max 254 chars) - user email address
+//   - displayName: string (optional, max 100 chars) - user display name
+//   - phoneNumber: string (optional, max 30 chars) - user phone number
+//   - photoUrl: string (optional, max 2048 chars) - profile photo URL
+//   - createdAt: timestamp (required, immutable) - account creation timestamp
+//   - updatedAt: timestamp (required) - last profile update timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidOptionalString(field, maxLen) {
+      return !(field in request.resource.data)
+        || request.resource.data[field] == null
+        || (request.resource.data[field] is string
+            && request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidUser(userId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['uid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'phoneNumber',
+          'photoUrl',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidOptionalString('email', 254)
+        && isValidOptionalString('displayName', 100)
+        && isValidOptionalString('phoneNumber', 30)
+        && isValidOptionalString('photoUrl', 2048);
+    }
+
+    function isImmutableUserFieldsUnchanged() {
+      return request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(userId);
+      allow update: if isOwner(userId)
+        && isValidUser(userId)
+        && isImmutableUserFieldsUnchanged();
+      allow delete: if isOwner(userId);
+    }
+
+    // Default deny for all other collections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,3 +1,5 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -5,6 +7,8 @@ import 'package:liftup/core/errors/error_cubit.dart';
 import 'package:liftup/core/session/session_manager.dart';
 import 'package:liftup/core/theme/app_theme.dart';
 import 'package:liftup/core/utils/constants.dart';
+import 'package:liftup/feature/auth/data/repositories/auth_repository_impl.dart';
+import 'package:liftup/firebase_options.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
 import 'package:liftup/feature/home/presentation/pages/home_layout_page.dart';
 import 'package:liftup/feature/auth/presentation/pages/landing_page.dart';
@@ -17,6 +21,9 @@ import 'injection_container.dart' as di;
 
 void main() async  {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
   if(Constants.restDB){
     await deleteDatabase(join(await getDatabasesPath(), "liftup_app.db"));
     await SessionManager.logout();
@@ -74,11 +81,16 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _checkLoginStatus() async {
-    //await Future.delayed(const Duration(seconds: 1));
+    final firebaseUser = FirebaseAuth.instance.currentUser;
+    if (firebaseUser != null) {
+      await SessionManager.saveUserId(
+        AuthRepositoryImpl.localIdFromUid(firebaseUser.uid),
+      );
+    }
     int? userId = await SessionManager.getUserId();
     if (!mounted) return;
 
-    if(userId != null){
+    if (userId != null) {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const HomeLayoutPage()),

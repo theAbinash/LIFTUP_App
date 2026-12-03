@@ -1,0 +1,115 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:liftup/core/utils/logger.dart';
+
+class FirestoreUser {
+  final String uid;
+  final String? email;
+  final String? displayName;
+  final String? phoneNumber;
+  final String? photoUrl;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  const FirestoreUser({
+    required this.uid,
+    this.email,
+    this.displayName,
+    this.phoneNumber,
+    this.photoUrl,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory FirestoreUser.fromFirestore(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>? ?? {};
+    return FirestoreUser(
+      uid: doc.id,
+      email: data['email'] as String?,
+      displayName: data['displayName'] as String?,
+      phoneNumber: data['phoneNumber'] as String?,
+      photoUrl: data['photoUrl'] as String?,
+      createdAt: data['createdAt'] is Timestamp
+          ? (data['createdAt'] as Timestamp).toDate()
+          : DateTime.now(),
+      updatedAt: data['updatedAt'] is Timestamp
+          ? (data['updatedAt'] as Timestamp).toDate()
+          : DateTime.now(),
+    );
+  }
+
+  Map<String, dynamic> toFirestore() {
+    return {
+      'uid': uid,
+      'email': email,
+      'displayName': displayName,
+      'phoneNumber': phoneNumber,
+      'photoUrl': photoUrl,
+      'createdAt': Timestamp.fromDate(createdAt),
+      'updatedAt': Timestamp.fromDate(updatedAt),
+    };
+  }
+}
+
+class FirestoreService {
+  final FirebaseFirestore _db;
+
+  FirestoreService({FirebaseFirestore? firestore})
+      : _db = firestore ?? FirebaseFirestore.instance;
+
+  CollectionReference<Map<String, dynamic>> get _usersRef =>
+      _db.collection('users');
+
+  Future<void> upsertUser(User firebaseUser, {String? overrideDisplayName}) async {
+    try {
+      final docRef = _usersRef.doc(firebaseUser.uid);
+      final snapshot = await docRef.get();
+      final now = DateTime.now();
+
+      final displayName = overrideDisplayName ?? firebaseUser.displayName;
+
+      if (!snapshot.exists) {
+        final newUser = FirestoreUser(
+          uid: firebaseUser.uid,
+          email: firebaseUser.email,
+          displayName: displayName,
+          phoneNumber: firebaseUser.phoneNumber,
+          photoUrl: firebaseUser.photoURL,
+          createdAt: now,
+          updatedAt: now,
+        );
+        await docRef.set(newUser.toFirestore());
+      } else {
+        await docRef.update({
+          if (firebaseUser.email != null) 'email': firebaseUser.email,
+          if (displayName != null && displayName.isNotEmpty)
+            'displayName': displayName,
+          if (firebaseUser.phoneNumber != null)
+            'phoneNumber': firebaseUser.phoneNumber,
+          if (firebaseUser.photoURL != null) 'photoUrl': firebaseUser.photoURL,
+          'updatedAt': Timestamp.fromDate(now),
+        });
+      }
+    } catch (e) {
+      AppLogger.error('Firestore upsertUser failed: $e');
+    }
+  }
+
+  Future<FirestoreUser?> getUser(String uid) async {
+    try {
+      final doc = await _usersRef.doc(uid).get();
+      if (!doc.exists) return null;
+      return FirestoreUser.fromFirestore(doc);
+    } catch (e) {
+      AppLogger.error('Firestore getUser failed: $e');
+      return null;
+    }
+  }
+
+  Stream<FirestoreUser?> streamUser(String uid) {
+    return _usersRef.doc(uid).snapshots().map((doc) {
+      if (!doc.exists) return null;
+      return FirestoreUser.fromFirestore(doc);
+    });
+  }
+}

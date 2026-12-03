@@ -12,6 +12,7 @@ import 'package:liftup/core/widgets/custom_textformfield.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_event.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_state.dart';
+import 'package:liftup/feature/auth/presentation/pages/phone_auth_page.dart';
 import 'package:liftup/feature/home/presentation/pages/home_layout_page.dart';
 
 class SignupPage extends StatefulWidget  {
@@ -45,10 +46,14 @@ class _RegistrationPage extends State<SignupPage>{
       body: BlocConsumer <AuthBloc, AuthState> (
         listener: (context, state) async {
           if (state is AuthSuccess) {
-            await SessionManager.saveUserId(state.user.id!);
-            Navigator.pushReplacement(
+            if (state.user.id != null) {
+              await SessionManager.saveUserId(state.user.id!);
+            }
+            if (!context.mounted) return;
+            Navigator.pushAndRemoveUntil(
               context,
               MaterialPageRoute(builder: (_) => const HomeLayoutPage()),
+              (route) => false,
             );
           } else if (state is AuthFailure) {
             context.read<ErrorCubit>().showError(state.error);
@@ -184,7 +189,56 @@ class _RegistrationPage extends State<SignupPage>{
                           ),
                       ),
                       ),
-                  )
+                  ),
+
+                  SizedBox(height: 16.h),
+
+                  SizedBox(
+                    width: double.infinity,
+                    height: 38.h,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        context.read<AuthBloc>().add(AuthGoogleSignInRequested());
+                      },
+                      icon: const Icon(Icons.g_mobiledata, size: 26),
+                      label: Text(
+                        "Continue with Google",
+                        style: TextStyle(fontSize: 15.sp),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  SizedBox(height: 10.h),
+
+                  SizedBox(
+                    width: double.infinity,
+                    height: 38.h,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const PhoneAuthPage(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.phone_outlined, size: 20),
+                      label: Text(
+                        "Sign up with Phone",
+                        style: TextStyle(fontSize: 15.sp),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                      ),
+                    ),
+                  ),
 
                 ],
               )
