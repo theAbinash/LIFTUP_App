@@ -1,4 +1,3 @@
-import 'package:liftup/core/utils/constants.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
 
 class RoutineEntity {
@@ -33,8 +32,6 @@ class RoutineEntity {
     for (var exercise in workoutList!) {
       totalSets += exercise.setValueList.length;
     }
-    return totalSets; 
+    return totalSets;
   }
-
-
 }

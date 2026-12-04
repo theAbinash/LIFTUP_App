@@ -12,7 +12,6 @@ import 'package:liftup/feature/workout/domain/entities/workout_session_entity.da
 
 import 'package:liftup/feature/workout/presentation/controllers/exercise_set_controller_manager.dart';
 import 'package:liftup/feature/workout/presentation/pages/exercise_page.dart';
-import 'package:liftup/feature/workout/presentation/pages/routine_page.dart';
 import 'package:liftup/feature/workout/presentation/pages/workout_page.dart';
 import 'package:liftup/feature/workout/presentation/pages/workout_save_page.dart';
 import 'package:liftup/feature/workout/presentation/widgets/appbar/workout_app_bar.dart';
@@ -23,19 +22,13 @@ import 'package:liftup/feature/workout/presentation/widgets/summary/workout_summ
 class WorkoutSessionPage extends StatefulWidget {
   final WorkoutSessionEntity session;
 
-  const WorkoutSessionPage({
-    super.key,
-    required this.session,
-  });
+  const WorkoutSessionPage({super.key, required this.session});
 
   @override
-  State<WorkoutSessionPage> createState() =>
-      _WorkoutSessionPageState();
+  State<WorkoutSessionPage> createState() => _WorkoutSessionPageState();
 }
 
-class _WorkoutSessionPageState
-    extends State<WorkoutSessionPage> {
-
+class _WorkoutSessionPageState extends State<WorkoutSessionPage> {
   late WorkoutSessionEntity session;
   late final ExerciseSetControllerManager _controllerManager;
   final Set<int> _expandedExercises = {};
@@ -72,14 +65,11 @@ class _WorkoutSessionPageState
     });
   }
 
-  void _showRestTimerBottomSheet(
-  RoutineExerciseEntity exercise,
-) {
+  void _showRestTimerBottomSheet(RoutineExerciseEntity exercise) {
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
       builder: (_) {
-
         return SafeArea(
           child: Wrap(
             children: [
@@ -139,43 +129,36 @@ class _WorkoutSessionPageState
     );
   }
 
-void _finishWorkout() {
+  void _finishWorkout() {
+    final allSets = session.exerciseList.expand((e) => e.setValueList).toList();
 
-  final allSets = session.exerciseList
-      .expand((e) => e.setValueList)
-      .toList();
-
-  final hasWorkout = allSets.any(
-    (set) =>
-        set.isCompleted &&
-        ((set.setWeight ?? 0) > 0 ||
-            (set.setRepsCount ?? 0) > 0),
-  );
-
-  if (!hasWorkout) {
-
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text("Workout"),
-
-        content: const Text(
-          "You haven't completed any sets.",
-        ),
-
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-            },
-            child: const Text("OK"),
-          ),
-        ],
-      ),
+    final hasWorkout = allSets.any(
+      (set) =>
+          set.isCompleted &&
+          ((set.setWeight ?? 0) > 0 || (set.setRepsCount ?? 0) > 0),
     );
 
-    return;
-  }
+    if (!hasWorkout) {
+      showDialog(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text("Workout"),
+
+          content: const Text("You haven't completed any sets."),
+
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+              },
+              child: const Text("OK"),
+            ),
+          ],
+        ),
+      );
+
+      return;
+    }
 
     Navigator.push(
       context,
@@ -192,16 +175,13 @@ void _finishWorkout() {
   }
 
   void _startTimer() {
-    _timer = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) {
-        if (!_isRunning) return;
-        setState(() {
-          _elapsed += const Duration(seconds: 1);
-          session.elapsedDuration = _elapsed;
-        });
-      },
-    );
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_isRunning) return;
+      setState(() {
+        _elapsed += const Duration(seconds: 1);
+        session.elapsedDuration = _elapsed;
+      });
+    });
   }
 
   void _pauseTimer() {
@@ -216,16 +196,12 @@ void _finishWorkout() {
     });
   }
 
-  void _toggleExpanded(
-      RoutineExerciseEntity exercise) {
+  void _toggleExpanded(RoutineExerciseEntity exercise) {
     setState(() {
-      if (_expandedExercises
-          .contains(exercise.exerciseId)) {
-        _expandedExercises
-            .remove(exercise.exerciseId);
+      if (_expandedExercises.contains(exercise.exerciseId)) {
+        _expandedExercises.remove(exercise.exerciseId);
       } else {
-        _expandedExercises
-            .add(exercise.exerciseId);
+        _expandedExercises.add(exercise.exerciseId);
       }
     });
   }
@@ -237,25 +213,18 @@ void _finishWorkout() {
 
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(
-        builder: (_) => WorkoutWidget(
-          pausedSession: session,
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => WorkoutWidget(pausedSession: session)),
       (route) => false,
     );
   }
 
   String _formatDuration(Duration d) {
-    String twoDigits(int n) =>
-        n.toString().padLeft(2, "0");
+    String twoDigits(int n) => n.toString().padLeft(2, "0");
 
     final hours = d.inHours;
-    final minutes =
-        twoDigits(d.inMinutes.remainder(60));
-    final seconds =
-        twoDigits(d.inSeconds.remainder(60));
-        
+    final minutes = twoDigits(d.inMinutes.remainder(60));
+    final seconds = twoDigits(d.inSeconds.remainder(60));
+
     if (hours > 0) {
       return "$hours hr $minutes min";
     }
@@ -270,8 +239,7 @@ void _finishWorkout() {
   int _getTotalSets() {
     return session.exerciseList.fold(
       0,
-      (sum, exercise) =>
-          sum + exercise.setValueList.length,
+      (sum, exercise) => sum + exercise.setValueList.length,
     );
   }
 
@@ -279,25 +247,17 @@ void _finishWorkout() {
     return session.exerciseList.fold(
       0,
       (sum, exercise) =>
-          sum +
-          exercise.setValueList
-              .where((e) => e.isCompleted)
-              .length,
+          sum + exercise.setValueList.where((e) => e.isCompleted).length,
     );
   }
 
   double _getTotalVolumeKg() {
     double total = 0;
 
-    for (final exercise
-        in session.exerciseList) {
-      for (final set
-          in exercise.setValueList) {
-        if (set.setWeight != null &&
-            set.setRepsCount != null) {
-          total +=
-              set.setWeight! *
-              set.setCount;
+    for (final exercise in session.exerciseList) {
+      for (final set in exercise.setValueList) {
+        if (set.setWeight != null && set.setRepsCount != null) {
+          total += set.setWeight! * set.setCount;
         }
       }
     }
@@ -336,17 +296,14 @@ void _finishWorkout() {
         itemCount: session.exerciseList.length + 1,
         separatorBuilder: (_, __) => SizedBox(height: 8.h),
         itemBuilder: (context, index) {
-
           /// Workout Summary
           if (index == 0) {
             return WorkoutSummaryCard(
               duration: _formatDuration(_elapsed),
 
-              volume:
-                  "${_getTotalVolumeKg().toStringAsFixed(0)} kg",
+              volume: "${_getTotalVolumeKg().toStringAsFixed(0)} kg",
 
-              sets:
-                  "${_getCompletedSets()}/${_getTotalSets()}",
+              sets: "${_getCompletedSets()}/${_getTotalSets()}",
 
               isRunning: _isRunning,
 
@@ -372,7 +329,7 @@ void _finishWorkout() {
               _toggleExpanded(exercise);
             },
             child: WorkoutExerciseBody(
-              exercise: exercise, 
+              exercise: exercise,
               controllerManager: _controllerManager,
 
               onNotesChanged: (value) {
@@ -390,81 +347,88 @@ void _finishWorkout() {
       ),
     );
   }
-  
+
   Widget _buildBottomActions() {
-  return Column(
-    children: [
-      SizedBox(
-        width: double.infinity,
-        child: ElevatedButton.icon(
-          onPressed: _addExercise,
-          icon: const Icon(Icons.add, color: Colors.white),
-          label: const Text("Add Exercise"),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.blue,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    return Column(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: _addExercise,
+            icon: const Icon(Icons.add, color: Colors.white),
+            label: const Text("Add Exercise"),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.blue,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
           ),
         ),
-      ),
-      SizedBox(height: 12.h),
-      Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: () {
-                // TODO: settings — build later
-              },
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        SizedBox(height: 12.h),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () {},
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text("Settings"),
               ),
-              child: const Text("Settings"),
             ),
-          ),
-          SizedBox(width: 12.w),
-          Expanded(
-            child: OutlinedButton(
-              onPressed: _discardWorkout,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.red,
-                side: const BorderSide(color: Colors.red),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            SizedBox(width: 12.w),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _discardWorkout,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.red,
+                  side: const BorderSide(color: Colors.red),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text("Discard Workout"),
               ),
-              child: const Text("Discard Workout"),
             ),
-          ),
-        ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _addExercise() async {
+    final result = await Navigator.push(
+      context,
+      PageRouteBuilder(
+        pageBuilder: (_, __, ___) => const ExercisePage(),
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
       ),
-    ],
-  );
-}
+    );
 
-Future<void> _addExercise() async {
-  final result = await Navigator.push(
-    context,
-    PageRouteBuilder(
-      pageBuilder: (_, __, ___) => const ExercisePage(),
-      transitionDuration: Duration.zero,
-      reverseTransitionDuration: Duration.zero,
-    ),
-  );
-
-  if (result != null && result is List<ExerciseEntity>) {
-    setState(() {
-      session.exerciseList.addAll(
-        result.map((ex) => RoutineExerciseEntity(
+    if (result != null && result is List<ExerciseEntity>) {
+      setState(() {
+        session.exerciseList.addAll(
+          result.map(
+            (ex) => RoutineExerciseEntity(
               exerciseId: ex.exerciseId,
               exerciseName: ex.exerciseName,
               exerciseImageUrl: ex.exerciseImageUrl,
               exerciseType: ex.exerciseType,
-              setValueList: [RoutineSetEntity(setCount: 1, setWeight: 0, setRepsCount: 0)],
-            )),
-      );
-    });
+              setValueList: [
+                RoutineSetEntity(setCount: 1, setWeight: 0, setRepsCount: 0),
+              ],
+            ),
+          ),
+        );
+      });
+    }
   }
-  }
-
 }
