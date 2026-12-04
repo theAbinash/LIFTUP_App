@@ -21,7 +21,7 @@ migrate_working_dir/
 # The .vscode folder contains launch configuration and tasks you configure in
 # VS Code which you may wish to be included in version control, so this line
 # is commented out by default.
-#.vscode/
+.vscode/
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -51,13 +51,35 @@ skills-lock.json
 # Firebase & Signing Secrets
 .firebaserc
 .firebase/
+firebase.json
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
 macos/Runner/GoogleService-Info.plist
 lib/firebase_options.dart
+*firebase-adminsdk*.json
+*service-account*.json
+*serviceAccountKey*.json
 *.jks
 *.keystore
+*.p12
+*.cer
+*.mobileprovision
+*.p8
+*.pem
 **/key.properties
 **/local.properties
-.env
-.env.*
+**/.env
+**/.env.*
+
+# Databases & Backups
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# OS, IDE & Compiler Caches
+**/.kotlin/
+Thumbs.db
+desktop.ini
