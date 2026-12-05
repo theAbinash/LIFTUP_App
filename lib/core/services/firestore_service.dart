@@ -112,4 +112,12 @@ class FirestoreService {
       return FirestoreUser.fromFirestore(doc);
     });
   }
+
+  Future<void> deleteUser(String uid) async {
+    try {
+      await _usersRef.doc(uid).delete();
+    } catch (e) {
+      AppLogger.error('Firestore deleteUser failed: $e');
+    }
+  }
 }

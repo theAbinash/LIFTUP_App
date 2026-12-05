@@ -3,6 +3,7 @@ import 'package:liftup/core/database/db_helper.dart';
 import 'package:liftup/core/errors/error_cubit.dart';
 import 'package:liftup/core/services/firebase_auth_service.dart';
 import 'package:liftup/core/services/firestore_service.dart';
+import 'package:liftup/core/theme/theme_cubit.dart';
 import 'package:liftup/core/utils/constants.dart';
 import 'package:liftup/feature/auth/data/datasources/auth_local_data_source.dart';
 import 'package:liftup/feature/auth/data/repositories/auth_repository_impl.dart';
@@ -81,6 +82,7 @@ Future<void> init() async {
 
   //Cubits / Blocs
    sl.registerLazySingleton<ErrorCubit>(() => ErrorCubit());
+   sl.registerLazySingleton<ThemeCubit>(() => ThemeCubit(sl()));
    sl.registerFactory<AuthBloc>(() => AuthBloc(sl()));
    sl.registerFactory<ExerciseBloc>(() => ExerciseBloc(sl(), sl()));
    sl.registerFactory<RoutineBloc>(() => RoutineBloc(sl(), sl()));

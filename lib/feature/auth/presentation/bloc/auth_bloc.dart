@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:liftup/core/services/firebase_auth_service.dart';
 import 'package:liftup/core/utils/logger.dart';
 import 'package:liftup/feature/auth/domain/entities/user_entity.dart';
 import 'package:liftup/feature/auth/domain/repositories/auth_repository.dart';
@@ -14,6 +15,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   AuthBloc(this.authRepository) : super(AuthInitial()) {
     on<AuthLoginRequested>(_onLoginRequested);
     on<AuthLogoutRequested>(_onLogoutRequested);
+    on<AuthDeleteAccountRequested>(_onDeleteAccountRequested);
     on<AuthCheckStatus>(_onCheckStatus);
     on<AuthUserRegister>(_onUserRegister);
     on<AuthGoogleSignInRequested>(_onGoogleSignInRequested);
@@ -71,6 +73,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     try {
       final user = await authRepository.signInWithGoogle();
       emit(AuthSuccess(user));
+    } on GoogleSignInCanceledException {
+      emit(AuthUnauthenticated());
     } catch (e) {
       emit(AuthFailure('Google Sign-In failed: ${e.toString()}'));
       AppLogger.error('Google Sign-In error: ${e.toString()}');
@@ -149,6 +153,20 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     await authRepository.logout();
     emit(AuthUnauthenticated());
+  }
+
+  Future<void> _onDeleteAccountRequested(
+    AuthDeleteAccountRequested event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(AuthLoading());
+    try {
+      await authRepository.deleteUser(event.localUserId ?? 0);
+      emit(AuthUnauthenticated());
+    } catch (e) {
+      emit(AuthFailure('Account deletion failed: ${e.toString()}'));
+      AppLogger.error('Delete account error: ${e.toString()}');
+    }
   }
 
   Future<void> _onCheckStatus(

@@ -6,12 +6,13 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:liftup/core/errors/error_cubit.dart';
 import 'package:liftup/core/session/session_manager.dart';
 import 'package:liftup/core/theme/app_theme.dart';
+import 'package:liftup/core/theme/theme_cubit.dart';
 import 'package:liftup/core/utils/constants.dart';
 import 'package:liftup/feature/auth/data/repositories/auth_repository_impl.dart';
 import 'package:liftup/firebase_options.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
 import 'package:liftup/feature/home/presentation/pages/home_layout_page.dart';
-import 'package:liftup/feature/auth/presentation/pages/landing_page.dart';
+import 'package:liftup/feature/auth/presentation/pages/login_page.dart';
 import 'package:liftup/feature/workout/presentation/bloc/exercise/exercise_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_detail_bloc.dart';
@@ -41,6 +42,11 @@ class MyApp extends StatelessWidget {
     return MultiBlocProvider(
       providers: [
         BlocProvider(create: (_) => di.sl<ErrorCubit>()),
+        BlocProvider(
+          create: (_) => di.sl.isRegistered<ThemeCubit>()
+              ? di.sl<ThemeCubit>()
+              : ThemeCubit(di.sl()),
+        ),
         BlocProvider(create: (_) => di.sl<AuthBloc>()),
         BlocProvider(create: (_) => di.sl<ExerciseBloc>()),
         BlocProvider(create: (_) => di.sl<RoutineBloc>()),
@@ -51,14 +57,18 @@ class MyApp extends StatelessWidget {
       minTextAdapt: true,
       splitScreenMode: true,
       builder: (cpntext, child) {
-        return MaterialApp(
-          debugShowCheckedModeBanner: false,
-          //supportedLocales: AppLocalizations.supportedLocales,
-          //localizationsDelegates: AppLocalizations.localizationsDelegates,
-          themeMode: ThemeMode.system,
-          theme: AppTheme.lightTheme,
-          darkTheme: AppTheme.darkTheme,
-          home: const SplashScreen(),
+        return BlocBuilder<ThemeCubit, ThemeMode>(
+          builder: (context, themeMode) {
+            return MaterialApp(
+              debugShowCheckedModeBanner: false,
+              //supportedLocales: AppLocalizations.supportedLocales,
+              //localizationsDelegates: AppLocalizations.localizationsDelegates,
+              themeMode: themeMode,
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              home: const SplashScreen(),
+            );
+          },
         );
       },
     )
@@ -98,7 +108,7 @@ class _SplashScreenState extends State<SplashScreen> {
     }else {
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (_) => const LandingPage()),
+        MaterialPageRoute(builder: (_) => const LoginPage()),
       );
     }
   }
