@@ -5,14 +5,12 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 import 'package:liftup/core/errors/error_cubit.dart';
-import 'package:liftup/core/session/session_manager.dart';
 import 'package:liftup/core/theme/app_colors.dart';
 import 'package:liftup/core/theme/app_radius.dart';
 import 'package:liftup/core/theme/theme_extensions.dart';
 import 'package:liftup/core/widgets/app_loading_view.dart';
 import 'package:liftup/core/widgets/app_scaffold.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
-import 'package:liftup/feature/auth/presentation/bloc/auth_event.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_state.dart';
 import 'package:liftup/feature/auth/presentation/pages/login_page.dart';
 import 'package:liftup/feature/profile/presentation/pages/editProfile_page.dart';
@@ -29,66 +27,6 @@ class _ProfilePage extends State<ProfilePage> {
   int _selectedTabIndex = 1; // Default to 'Statistic' like reference
 
   final List<String> _tabs = const ['Training', 'Statistic', 'Challenges'];
-
-  Future<void> _confirmLogout() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Log out'),
-        content: const Text('Are you sure you want to log out?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(
-              'Log out',
-              style: TextStyle(color: context.colors.primary),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      context.read<AuthBloc>().add(AuthLogoutRequested());
-    }
-  }
-
-  Future<void> _confirmDeleteAccount() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Account'),
-        content: const Text(
-          'This will permanently delete your account and profile data. This action cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(
-              'Delete',
-              style: TextStyle(color: context.colors.error),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      final userId = await SessionManager.getUserId();
-      if (!mounted) return;
-      context.read<AuthBloc>().add(
-        AuthDeleteAccountRequested(localUserId: userId),
-      );
-    }
-  }
 
   String _formatJoinedDate(DateTime? createdAt) {
     if (createdAt == null) return 'Joined recently';
@@ -463,74 +401,6 @@ class _BannerCircleButton extends StatelessWidget {
           border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
         ),
         child: child,
-      ),
-    );
-  }
-}
-
-class _BannerMenuButton extends StatelessWidget {
-  final VoidCallback onLogout;
-  final VoidCallback onDelete;
-
-  const _BannerMenuButton({required this.onLogout, required this.onDelete});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 38.w,
-      height: 38.w,
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.45),
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-      ),
-      child: PopupMenuButton<String>(
-        padding: EdgeInsets.zero,
-        icon: HugeIcon(
-          icon: HugeIcons.strokeRoundedMoreVertical,
-          size: 20.sp,
-          color: Colors.white,
-        ),
-        onSelected: (value) {
-          if (value == 'logout') {
-            onLogout();
-          } else if (value == 'delete') {
-            onDelete();
-          }
-        },
-        itemBuilder: (context) => [
-          PopupMenuItem(
-            value: 'logout',
-            child: Row(
-              children: [
-                HugeIcon(
-                  icon: HugeIcons.strokeRoundedLogout01,
-                  size: 20.sp,
-                  color: context.colors.onSurface,
-                ),
-                SizedBox(width: 10.w),
-                const Text('Logout'),
-              ],
-            ),
-          ),
-          PopupMenuItem(
-            value: 'delete',
-            child: Row(
-              children: [
-                HugeIcon(
-                  icon: HugeIcons.strokeRoundedDelete02,
-                  size: 20.sp,
-                  color: context.colors.error,
-                ),
-                SizedBox(width: 10.w),
-                Text(
-                  'Delete Account',
-                  style: TextStyle(color: context.colors.error),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

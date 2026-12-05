@@ -15,12 +15,11 @@ class EditableExerciseTable extends StatefulWidget {
     super.key,
     required this.sets,
     this.onAddSet,
-    required this.exercise
+    required this.exercise,
   });
 
   @override
   State<EditableExerciseTable> createState() => _EditableExerciseTableState();
-
 }
 
 class _EditableExerciseTableState extends State<EditableExerciseTable> {
@@ -52,19 +51,35 @@ class _EditableExerciseTableState extends State<EditableExerciseTable> {
 
   void _initializeControllers() {
     for (final set in widget.sets) {
-      _weightControllers.add(TextEditingController(text: set.setWeight?.toString() ?? ''));
-      _repsControllers.add(TextEditingController(text: set.setRepsCount?.toString() ?? ''));
-      _distanceControllers.add(TextEditingController(text: set.setDistance?.toString() ?? ''));
-      _durationControllers.add(TextEditingController(text: set.setDuration?.toString() ?? ''));
+      _weightControllers.add(
+        TextEditingController(text: set.setWeight?.toString() ?? ''),
+      );
+      _repsControllers.add(
+        TextEditingController(text: set.setRepsCount?.toString() ?? ''),
+      );
+      _distanceControllers.add(
+        TextEditingController(text: set.setDistance?.toString() ?? ''),
+      );
+      _durationControllers.add(
+        TextEditingController(text: set.setDuration?.toString() ?? ''),
+      );
     }
     _lastKnownLength = _sets.length;
   }
 
   void _disposeControllers() {
-    for (final c in _weightControllers) c.dispose();
-    for (final c in _repsControllers) c.dispose();
-    for (final c in _distanceControllers) c.dispose();
-    for (final c in _durationControllers) c.dispose();
+    for (final c in _weightControllers) {
+      c.dispose();
+    }
+    for (final c in _repsControllers) {
+      c.dispose();
+    }
+    for (final c in _distanceControllers) {
+      c.dispose();
+    }
+    for (final c in _durationControllers) {
+      c.dispose();
+    }
     _weightControllers.clear();
     _repsControllers.clear();
     _distanceControllers.clear();
@@ -79,7 +94,6 @@ class _EditableExerciseTableState extends State<EditableExerciseTable> {
 
   @override
   Widget build(BuildContext context) {
-
     /* final layout = ExerciseTableLayout.forExerciseType(
       widget.exercise.exerciseType,
       mode: ExerciseTableMode.editable,
@@ -87,7 +101,6 @@ class _EditableExerciseTableState extends State<EditableExerciseTable> {
 
     return Column(
       children: [
-
         ExerciseTableHeader(layout: _layout),
 
         ListView.builder(
@@ -95,7 +108,6 @@ class _EditableExerciseTableState extends State<EditableExerciseTable> {
           physics: const NeverScrollableScrollPhysics(),
           itemCount: _sets.length,
           itemBuilder: (context, index) {
-
             final set = _sets[index];
 
             return EditableSetRow(
@@ -107,29 +119,25 @@ class _EditableExerciseTableState extends State<EditableExerciseTable> {
               distanceController: _distanceControllers[index],
               durationController: _durationControllers[index],
               onWeightChanged: (value) {
-                set.setWeight =
-                    double.tryParse(value);
+                set.setWeight = double.tryParse(value);
               },
 
               onRepsChanged: (value) {
-                set.setRepsCount =
-                    int.tryParse(value);
+                set.setRepsCount = int.tryParse(value);
               },
 
               onDistanceChanged: (value) {
                 set.setDistance = int.tryParse(value);
               },
-              
+
               onDurationChanged: (value) {
                 set.setDuration = int.tryParse(value);
-              } 
+              },
             );
           },
         ),
 
-        AddSetButton(
-          onPressed: widget.onAddSet,
-        ),
+        AddSetButton(onPressed: widget.onAddSet),
       ],
     );
   }

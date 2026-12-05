@@ -20,12 +20,10 @@ import 'package:path/path.dart' show join;
 import 'package:sqflite/sqflite.dart';
 import 'injection_container.dart' as di;
 
-void main() async  {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-  if(Constants.restDB){
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  if (Constants.restDB) {
     await deleteDatabase(join(await getDatabasesPath(), "liftup_app.db"));
     await SessionManager.logout();
   }
@@ -38,7 +36,6 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-
     return MultiBlocProvider(
       providers: [
         BlocProvider(create: (_) => di.sl<ErrorCubit>()),
@@ -50,29 +47,29 @@ class MyApp extends StatelessWidget {
         BlocProvider(create: (_) => di.sl<AuthBloc>()),
         BlocProvider(create: (_) => di.sl<ExerciseBloc>()),
         BlocProvider(create: (_) => di.sl<RoutineBloc>()),
-        BlocProvider(create: (_) => di.sl<RoutineDetailBloc>(),)
-      ], 
+        BlocProvider(create: (_) => di.sl<RoutineDetailBloc>()),
+      ],
       child: ScreenUtilInit(
-      designSize: const Size(360, 690),
-      minTextAdapt: true,
-      splitScreenMode: true,
-      builder: (cpntext, child) {
-        return BlocBuilder<ThemeCubit, ThemeMode>(
-          builder: (context, themeMode) {
-            return MaterialApp(
-              debugShowCheckedModeBanner: false,
-              //supportedLocales: AppLocalizations.supportedLocales,
-              //localizationsDelegates: AppLocalizations.localizationsDelegates,
-              themeMode: themeMode,
-              theme: AppTheme.lightTheme,
-              darkTheme: AppTheme.darkTheme,
-              home: const SplashScreen(),
-            );
-          },
-        );
-      },
-    )
-      );
+        designSize: const Size(360, 690),
+        minTextAdapt: true,
+        splitScreenMode: true,
+        builder: (cpntext, child) {
+          return BlocBuilder<ThemeCubit, ThemeMode>(
+            builder: (context, themeMode) {
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                //supportedLocales: AppLocalizations.supportedLocales,
+                //localizationsDelegates: AppLocalizations.localizationsDelegates,
+                themeMode: themeMode,
+                theme: AppTheme.lightTheme,
+                darkTheme: AppTheme.darkTheme,
+                home: const SplashScreen(),
+              );
+            },
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -84,7 +81,7 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
-
+  @override
   void initState() {
     super.initState();
     _checkLoginStatus();
@@ -105,14 +102,14 @@ class _SplashScreenState extends State<SplashScreen> {
         context,
         MaterialPageRoute(builder: (_) => const HomeLayoutPage()),
       );
-    }else {
+    } else {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const LoginPage()),
       );
     }
   }
-  
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -121,19 +118,20 @@ class _SplashScreenState extends State<SplashScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.fitness_center, color: Theme.of(context).colorScheme.onSurface, size: 80),
-            SizedBox(height: 20.h),
-            Text(
-              "LFTUP",
-              style: Theme.of(context).textTheme.headlineMedium
+            Icon(
+              Icons.fitness_center,
+              color: Theme.of(context).colorScheme.onSurface,
+              size: 80,
             ),
+            SizedBox(height: 20.h),
+            Text("LFTUP", style: Theme.of(context).textTheme.headlineMedium),
             SizedBox(height: 30.h),
-              CircularProgressIndicator(color: Theme.of(context).colorScheme.primary,),
+            CircularProgressIndicator(
+              color: Theme.of(context).colorScheme.primary,
+            ),
           ],
         ),
       ),
     );
   }
-  
 }
-

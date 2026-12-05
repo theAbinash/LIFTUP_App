@@ -18,7 +18,7 @@ class ExerciseTableRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: isEven ? Colors.transparent : Colors.grey.withOpacity(0.06),
+      color: isEven ? Colors.transparent : Colors.grey.withValues(alpha: 0.06),
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 2.h),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.start,
