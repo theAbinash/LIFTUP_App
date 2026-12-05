@@ -8,6 +8,7 @@ import 'package:liftup/core/theme/app_colors.dart';
 import 'package:liftup/core/theme/app_radius.dart';
 import 'package:liftup/core/theme/theme_cubit.dart';
 import 'package:liftup/core/theme/theme_extensions.dart';
+import 'package:liftup/core/widgets/app_loading_view.dart';
 import 'package:liftup/core/widgets/app_scaffold.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_event.dart';
@@ -174,7 +175,10 @@ class _SettingPage extends State<SettingPage> {
       builder: (context, state) {
         if (state is AuthLoading) {
           return const AppScaffold(
-            body: Center(child: CircularProgressIndicator()),
+            body: AppLoadingView(
+              title: 'Updating your account...',
+              subtitle: null,
+            ),
           );
         }
 

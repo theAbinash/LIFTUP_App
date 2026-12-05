@@ -9,6 +9,7 @@ import 'package:liftup/core/session/session_manager.dart';
 import 'package:liftup/core/theme/app_radius.dart';
 import 'package:liftup/core/theme/theme_extensions.dart';
 import 'package:liftup/core/utils/validators.dart';
+import 'package:liftup/core/widgets/app_loading_view.dart';
 import 'package:liftup/core/widgets/app_scaffold.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_event.dart';
@@ -119,7 +120,10 @@ class _LoginPage extends State<LoginPage> {
         },
         builder: (context, state) {
           if (state is AuthLoading) {
-            return const Center(child: CircularProgressIndicator());
+            return const AppLoadingView(
+              title: 'Signing you in...',
+              subtitle: 'Preparing your LFTUP dashboard.',
+            );
           }
 
           return Stack(
