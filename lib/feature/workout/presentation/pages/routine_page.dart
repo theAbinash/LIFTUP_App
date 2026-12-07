@@ -21,9 +21,8 @@ class RoutinePage extends StatefulWidget {
 }
 
 class _RoutinePageState extends State<RoutinePage> {
-
   @override
-  void initState(){
+  void initState() {
     super.initState();
     context.read<RoutineDetailBloc>().add(LoadRoutineDetail(widget.routineId));
   }
@@ -55,7 +54,7 @@ class _RoutinePageState extends State<RoutinePage> {
       body: BlocBuilder<RoutineDetailBloc, RoutineDetailState>(
         builder: (context, state) {
           if (state is RoutineDetailLoading) {
-            return const Center(child: CircularProgressIndicator(),);
+            return const Center(child: CircularProgressIndicator());
           } else if (state is RoutineDetailLoaded) {
             final routine = state.routine;
 
@@ -65,7 +64,7 @@ class _RoutinePageState extends State<RoutinePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   RoutineHeader(
-                    routine: routine, 
+                    routine: routine,
                     onStart: () => _startRoutine(routine),
                   ),
 
@@ -104,17 +103,22 @@ class _RoutinePageState extends State<RoutinePage> {
                         style: TextStyle(
                           fontSize: 18.sp,
                           color: Colors.grey,
-                          fontWeight: FontWeight.normal
+                          fontWeight: FontWeight.normal,
                         ),
                       ),
                       TextButton(
                         onPressed: () async {
                           await Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (_) => CreateRoutinePage(existingRoutine: routine)),
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  CreateRoutinePage(existingRoutine: routine),
+                            ),
                           );
                           if (context.mounted) {
-                            context.read<RoutineDetailBloc>().add(LoadRoutineDetail(widget.routineId));
+                            context.read<RoutineDetailBloc>().add(
+                              LoadRoutineDetail(widget.routineId),
+                            );
                           }
                         },
                         child: Text(
@@ -122,8 +126,8 @@ class _RoutinePageState extends State<RoutinePage> {
                           style: TextStyle(
                             fontSize: 18.sp,
                             color: Colors.blue,
-                            fontWeight: FontWeight.normal
-                            ),
+                            fontWeight: FontWeight.normal,
+                          ),
                         ),
                       ),
                     ],
@@ -140,18 +144,16 @@ class _RoutinePageState extends State<RoutinePage> {
                         exercise: workout,
                         onExpand: () {},
                         child: RoutineExerciseBody(exercise: workout),
-                        );
+                      );
                     },
                   ),
-
                 ],
               ),
-              );
-          } 
+            );
+          }
           return const SizedBox();
         },
-      ) 
-      );
+      ),
+    );
   }
-  
 }
