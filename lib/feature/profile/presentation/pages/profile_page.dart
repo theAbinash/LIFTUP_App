@@ -15,6 +15,7 @@ import 'package:liftup/feature/auth/presentation/bloc/auth_state.dart';
 import 'package:liftup/feature/auth/presentation/pages/login_page.dart';
 import 'package:liftup/feature/profile/presentation/pages/editProfile_page.dart';
 import 'package:liftup/feature/profile/presentation/pages/setting_page.dart';
+import 'package:liftup/feature/profile/presentation/widgets/workout_streak_card.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -367,7 +368,9 @@ class _ProfilePage extends State<ProfilePage> {
                 // Selected Tab Content
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 20.w),
-                  child: _ProfileTabCard(selectedIndex: _selectedTabIndex),
+                  child: _selectedTabIndex == 1
+                      ? const WorkoutStreakCard()
+                      : _ProfileTabCard(selectedIndex: _selectedTabIndex),
                 ),
 
                 SizedBox(height: 24.h),
