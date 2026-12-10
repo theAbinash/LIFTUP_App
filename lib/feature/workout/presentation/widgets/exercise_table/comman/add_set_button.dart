@@ -9,8 +9,6 @@ class AddSetButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Padding(
       padding: EdgeInsets.only(top: 8.h, left: 16.w, right: 16.w, bottom: 8.h),
       child: ElevatedButton.icon(

@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:liftup/core/services/firebase_auth_service.dart';
+import 'package:liftup/core/services/firestore_service.dart';
 import 'package:liftup/feature/auth/data/datasources/auth_local_data_source.dart';
 import 'package:liftup/feature/auth/domain/entities/user_entity.dart';
 import 'package:liftup/feature/auth/domain/repositories/auth_repository.dart';
@@ -138,8 +139,20 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<int> deleteUser(int id) async {
     final user = firebaseAuthService.currentUser;
     if (user != null) {
-      await user.delete();
+      try {
+        await FirestoreService().deleteUser(user.uid);
+        await user.delete();
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'requires-recent-login') {
+          throw Exception(
+            'Please log out and sign in again before deleting your account.',
+          );
+        }
+        throw Exception(e.message ?? 'Failed to delete account.');
+      }
+      await firebaseAuthService.signOut();
     }
+    await localDataSource.logout();
     return await localDataSource.deleteUser(id);
   }
 }

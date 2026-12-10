@@ -1,7 +1,9 @@
 import 'package:liftup/core/database/db_helper.dart';
-import 'package:liftup/feature/workout/data/models/routine_model.dart';
+import 'package:liftup/core/utils/uuid_generator.dart';
 import 'package:liftup/feature/workout/data/models/routine_exercise_model.dart';
+import 'package:liftup/feature/workout/data/models/routine_model.dart';
 import 'package:liftup/feature/workout/data/models/routine_set_model.dart';
+import 'package:liftup/feature/workout/data/models/workout_set_model.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
 
 abstract class RoutineLocalDataSource {
@@ -13,118 +15,153 @@ abstract class RoutineLocalDataSource {
   Future<int> saveWorkoutSet(RoutineSetModel set);
   Future<void> saveUserWorkoutData(WorkoutSessionEntity session);
   Future<void> updateRoutine(RoutineModel routine);
+  Future<void> softDeleteRoutine(int routineId);
+
+  // Individual WorkoutSet record CRUD
+  Future<int> insertWorkoutSet(WorkoutSetModel set);
+  Future<List<WorkoutSetModel>> getWorkoutSetsForExercise(int workoutExerciseId);
+  Future<int> updateWorkoutSet(WorkoutSetModel set);
+  Future<int> completeWorkoutSet(
+    int workoutSetId, {
+    bool isCompleted = true,
+    double? rpe,
+  });
+  Future<int> softDeleteWorkoutSet(int workoutSetId);
 }
 
 class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
-
   final DBHelper dbHelper;
 
-  RoutineLocalDataSourceImpl({
-    required this.dbHelper,
-  });
+  RoutineLocalDataSourceImpl({required this.dbHelper});
+
+  Map<String, dynamic> _withInsertAudit(Map<String, dynamic> map) {
+    final now = DateTime.now().toIso8601String();
+    return {
+      ...map,
+      'sync_id': map['sync_id'] ?? UuidGenerator.v4(),
+      'created_at': map['created_at'] ?? now,
+      'updated_at': now,
+    };
+  }
 
   @override
   Future<List<Map<String, dynamic>>> getRoutineList(int userId) async {
     final db = await dbHelper.database;
-    final result = await db.rawQuery('''
+    return await db.rawQuery(
+      '''
       SELECT * FROM vw_routine_full
       WHERE user_id = ?
       ORDER BY routine_id, workout_id, set_id;
     ''',
-    [userId]);
-    return result;
+      [userId],
+    );
   }
 
   @override
   Future<List<Map<String, dynamic>>> getRoutineDetails(int routineId) async {
     final db = await dbHelper.database;
-    final result = await db.query(
-      "vw_routine_full",
-      where: "routine_id = ?",
+    return await db.query(
+      'vw_routine_full',
+      where: 'routine_id = ?',
       whereArgs: [routineId],
     );
-    return result;
   }
 
   @override
   Future<List<RoutineSetModel>> getWorkoutSets(int workoutId) async {
     final db = await dbHelper.database;
     final result = await db.query(
-      "tb_routine_set",
-      where: "rs_rd_id  = ?",
+      'tb_routine_set',
+      where: 'rs_rd_id = ? AND deleted_at IS NULL',
       whereArgs: [workoutId],
+      orderBy: 'rs_set ASC, rs_id ASC',
     );
     return result.map((e) => RoutineSetModel.fromMap(e)).toList();
   }
-  
+
   @override
   Future<int> saveRoutineHeader(RoutineModel routine) async {
     final db = await dbHelper.database;
-    return await db.insert("tb_routine_header", routine.toMap());
+    return await db.insert(
+      'tb_routine_header',
+      _withInsertAudit(routine.toMap()),
+    );
   }
-    
+
   @override
   Future<int> saveRoutineDetail(RoutineExerciseModel workout) async {
     final db = await dbHelper.database;
-    return await db.insert("tb_routine_detail", workout.toMap());
+    return await db.insert(
+      'tb_routine_detail',
+      _withInsertAudit(workout.toMap()),
+    );
   }
 
   @override
   Future<int> saveWorkoutSet(RoutineSetModel set) async {
     final db = await dbHelper.database;
-    return await db.insert("tb_routine_set", set.toMap());
+    return await db.insert('tb_routine_set', _withInsertAudit(set.toMap()));
   }
-  
+
   @override
   Future<void> saveUserWorkoutData(WorkoutSessionEntity session) async {
     final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+
     await db.transaction((txn) async {
-      final wsId = await txn.insert(
-        'tb_workout_session', 
-        {
-          'ws_rh_id': session.routineId,
-          'ws_routine_name': session.routineName,
-          'ws_user_id': session.userId,
-          'ws_start_time': session.startTime.toIso8601String(),
-          'ws_end_time': session.endTime?.toIso8601String(),
-          'ws_status': session.isCompleted ? 1 : 0,
-          'ws_total_volume': session.totalVolume,
-          'ws_total_sets': session.totalSets,
-          'ws_total_duration': session.durationMs,
-          'ws_notes': session.notes,
-          'timestamp': DateTime.now().toIso8601String(),
-        }
-        );
+      final wsId = await txn.insert('tb_workout_session', {
+        'sync_id': UuidGenerator.v4(),
+        'ws_rh_id': session.routineId,
+        'ws_routine_name': session.routineName,
+        'ws_user_id': session.userId,
+        'ws_start_time': session.startTime.toIso8601String(),
+        'ws_end_time': session.endTime?.toIso8601String(),
+        'ws_status': session.isCompleted ? 1 : 0,
+        'ws_total_volume': session.totalVolume,
+        'ws_total_sets': session.totalSets,
+        'ws_total_duration': session.durationMs,
+        'ws_notes': session.notes,
+        'timestamp': now,
+        'created_at': now,
+        'updated_at': now,
+      });
 
       for (int i = 0; i < session.exerciseList.length; i++) {
         final ex = session.exerciseList[i];
 
-        final weId = await txn.insert(
-          'tb_workout_exercise', 
-          {
-            'we_ws_id': wsId,
-            'we_exercise_id': ex.exerciseId,
-            'we_order': ex.exerciseSeqNo,
-            'we_notes': ex.exerciseNote,
-            'timestamp': DateTime.now().toIso8601String(),
-          }
-          );
+        final weId = await txn.insert('tb_workout_exercise', {
+          'sync_id': UuidGenerator.v4(),
+          'we_ws_id': wsId,
+          'we_exercise_id': ex.exerciseId,
+          'we_order': ex.exerciseSeqNo ?? (i + 1),
+          'we_notes': ex.exerciseNote,
+          'timestamp': now,
+          'created_at': now,
+          'updated_at': now,
+        });
 
         for (int j = 0; j < ex.setValueList.length; j++) {
           final set = ex.setValueList[j];
 
-          await txn.insert(
-            'tb_workout_set',
-            {
-              'wset_we_id': weId,
-              'wset_rs_id': set.setId,
-              'wset_actual_reps': set.setRepsCount,
-              'wset_actual_weight': set.setWeight,
-              'wset_actual_duration': set.setDuration,
-              'wset_actual_distance': set.setDistance,
-              'timestamp': DateTime.now().toIso8601String(),
-            }
-          );
+          await txn.insert('tb_workout_set', {
+            'sync_id': UuidGenerator.v4(),
+            'wset_we_id': weId,
+            'wset_rs_id': set.setId,
+            'wset_set': set.setCount > 0 ? set.setCount : (j + 1),
+            'wset_actual_reps': set.setRepsCount,
+            'wset_actual_weight': set.setWeight,
+            'wset_actual_duration': set.setDuration,
+            'wset_actual_distance': set.setDistance,
+            'wset_set_type': set.setType,
+            'wset_rpe': set.rpe,
+            'wset_is_completed': set.isCompleted ? 1 : 0,
+            'wset_completed_at': set.isCompleted
+                ? (set.completedAt?.toIso8601String() ?? now)
+                : null,
+            'timestamp': now,
+            'created_at': now,
+            'updated_at': now,
+          });
         }
       }
     });
@@ -133,62 +170,50 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
   @override
   Future<void> updateRoutine(RoutineModel routine) async {
     final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
 
     await db.transaction((txn) async {
       // 1. Update header in place (keeps routineId stable)
       await txn.update(
-        "tb_routine_header",
-        routine.toMap(),
-        where: "rh_id = ?",
+        'tb_routine_header',
+        {...routine.toMap(), 'updated_at': now},
+        where: 'rh_id = ? AND deleted_at IS NULL',
         whereArgs: [routine.routineId],
       );
 
-      // 2. Find existing detail rows so we can delete their child sets first
+      // 2. Soft-delete existing active detail + set rows
       final existingDetails = await txn.query(
-        "tb_routine_detail",
-        columns: ["rd_id"],
-        where: "rd_rh_id = ?",
+        'tb_routine_detail',
+        columns: ['rd_id'],
+        where: 'rd_rh_id = ? AND deleted_at IS NULL',
         whereArgs: [routine.routineId],
       );
-      final existingDetailIds = existingDetails.map((r) => r['rd_id'] as int).toList();
+      final existingDetailIds = existingDetails
+          .map((r) => r['rd_id'] as int)
+          .toList();
 
       if (existingDetailIds.isNotEmpty) {
-        final placeholders = List.filled(existingDetailIds.length, '?').join(',');
-        
-        // Find existing routine sets to clear foreign key references in workout sets
-        final existingSets = await txn.query(
-          "tb_routine_set",
-          columns: ["rs_id"],
-          where: "rs_rd_id IN ($placeholders)",
+        final placeholders = List.filled(
+          existingDetailIds.length,
+          '?',
+        ).join(',');
+
+        await txn.update(
+          'tb_routine_set',
+          {'deleted_at': now, 'updated_at': now},
+          where: 'rs_rd_id IN ($placeholders) AND deleted_at IS NULL',
           whereArgs: existingDetailIds,
         );
-        final existingSetIds = existingSets.map((r) => r['rs_id'] as int).toList();
 
-        if (existingSetIds.isNotEmpty) {
-          final setPlaceholders = List.filled(existingSetIds.length, '?').join(',');
-          await txn.update(
-            "tb_workout_set",
-            {"wset_rs_id": null},
-            where: "wset_rs_id IN ($setPlaceholders)",
-            whereArgs: existingSetIds,
-          );
-        }
-
-        await txn.delete(
-          "tb_routine_set",
-          where: "rs_rd_id IN ($placeholders)",
-          whereArgs: existingDetailIds,
+        await txn.update(
+          'tb_routine_detail',
+          {'deleted_at': now, 'updated_at': now},
+          where: 'rd_rh_id = ? AND deleted_at IS NULL',
+          whereArgs: [routine.routineId],
         );
       }
 
-      // 3. Delete existing detail rows
-      await txn.delete(
-        "tb_routine_detail",
-        where: "rd_rh_id = ?",
-        whereArgs: [routine.routineId],
-      );
-
-      // 4. Re-insert current exercises + sets fresh
+      // 3. Re-insert current exercises + sets fresh
       for (final workout in routine.workoutList ?? []) {
         final workoutModel = RoutineExerciseModel(
           exerciseId: workout.exerciseId,
@@ -200,7 +225,10 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
           exerciseType: workout.exerciseType,
         );
 
-        final workoutId = await txn.insert("tb_routine_detail", workoutModel.toMap());
+        final workoutId = await txn.insert(
+          'tb_routine_detail',
+          _withInsertAudit(workoutModel.toMap()),
+        );
 
         for (final setValues in workout.setValueList) {
           final setModel = RoutineSetModel(
@@ -212,10 +240,133 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
             setDuration: setValues.setDuration,
           );
 
-          await txn.insert("tb_routine_set", setModel.toMap());
+          await txn.insert(
+            'tb_routine_set',
+            _withInsertAudit(setModel.toMap()),
+          );
         }
       }
     });
   }
 
+  @override
+  Future<void> softDeleteRoutine(int routineId) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+
+    await db.transaction((txn) async {
+      final details = await txn.query(
+        'tb_routine_detail',
+        columns: ['rd_id'],
+        where: 'rd_rh_id = ? AND deleted_at IS NULL',
+        whereArgs: [routineId],
+      );
+      final detailIds = details.map((r) => r['rd_id'] as int).toList();
+
+      if (detailIds.isNotEmpty) {
+        final placeholders = List.filled(detailIds.length, '?').join(',');
+        await txn.update(
+          'tb_routine_set',
+          {'deleted_at': now, 'updated_at': now},
+          where: 'rs_rd_id IN ($placeholders) AND deleted_at IS NULL',
+          whereArgs: detailIds,
+        );
+      }
+
+      await txn.update(
+        'tb_routine_detail',
+        {'deleted_at': now, 'updated_at': now},
+        where: 'rd_rh_id = ? AND deleted_at IS NULL',
+        whereArgs: [routineId],
+      );
+
+      await txn.update(
+        'tb_routine_header',
+        {'deleted_at': now, 'updated_at': now},
+        where: 'rh_id = ? AND deleted_at IS NULL',
+        whereArgs: [routineId],
+      );
+    });
+  }
+
+  @override
+  Future<int> insertWorkoutSet(WorkoutSetModel set) async {
+    final db = await dbHelper.database;
+    return await db.insert('tb_workout_set', set.toMap());
+  }
+
+  @override
+  Future<List<WorkoutSetModel>> getWorkoutSetsForExercise(
+    int workoutExerciseId,
+  ) async {
+    final db = await dbHelper.database;
+    final rows = await db.query(
+      'tb_workout_set',
+      where: 'wset_we_id = ? AND deleted_at IS NULL',
+      whereArgs: [workoutExerciseId],
+      orderBy: 'wset_set ASC, wset_id ASC',
+    );
+    return rows.map(WorkoutSetModel.fromMap).toList();
+  }
+
+  @override
+  Future<int> updateWorkoutSet(WorkoutSetModel set) async {
+    if (set.workoutSetId == null) {
+      throw ArgumentError('workoutSetId is required for updateWorkoutSet.');
+    }
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    return await db.update(
+      'tb_workout_set',
+      {
+        'wset_set': set.setIndex,
+        'wset_actual_weight': set.actualWeight,
+        'wset_actual_reps': set.actualReps,
+        'wset_actual_duration': set.actualDuration,
+        'wset_actual_distance': set.actualDistance,
+        'wset_set_type': set.setType,
+        'wset_rpe': set.rpe,
+        'wset_is_completed': set.isCompleted ? 1 : 0,
+        'wset_completed_at': set.isCompleted
+            ? (set.completedAt?.toIso8601String() ?? now)
+            : null,
+        'updated_at': now,
+      },
+      where: 'wset_id = ? AND deleted_at IS NULL',
+      whereArgs: [set.workoutSetId],
+    );
+  }
+
+  @override
+  Future<int> completeWorkoutSet(
+    int workoutSetId, {
+    bool isCompleted = true,
+    double? rpe,
+  }) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    return await db.update(
+      'tb_workout_set',
+      {
+        'wset_is_completed': isCompleted ? 1 : 0,
+        'wset_completed_at': isCompleted ? now : null,
+        if (rpe != null) 'wset_rpe': rpe,
+        'updated_at': now,
+      },
+      where: 'wset_id = ? AND deleted_at IS NULL',
+      whereArgs: [workoutSetId],
+    );
+  }
+
+  @override
+  Future<int> softDeleteWorkoutSet(int workoutSetId) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    return await db.update(
+      'tb_workout_set',
+      {'deleted_at': now, 'updated_at': now},
+      where: 'wset_id = ? AND deleted_at IS NULL',
+      whereArgs: [workoutSetId],
+    );
+  }
 }

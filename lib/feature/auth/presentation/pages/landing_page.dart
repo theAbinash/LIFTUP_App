@@ -15,12 +15,13 @@ class LandingPage extends StatelessWidget {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          Image.asset("assets/images/loginpage_background_image.png",
-          fit: BoxFit.cover,
-          color: theme.brightness == Brightness.dark
-              ? Colors.black.withOpacity(0.3)
-              : Colors.white.withOpacity(0.3),
-          colorBlendMode: BlendMode.darken,
+          Image.asset(
+            "assets/images/loginpage_background_image.png",
+            fit: BoxFit.cover,
+            color: theme.brightness == Brightness.dark
+                ? Colors.black.withValues(alpha: 0.3)
+                : Colors.white.withValues(alpha: 0.3),
+            colorBlendMode: BlendMode.darken,
           ),
 
           SafeArea(
@@ -31,104 +32,111 @@ class LandingPage extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Image.asset("assets/images/logo_black_bg.png",
-                    height: 80.h,),
-                    SizedBox(width: 3.h,),
-                    Text(
-                      "LFTUP",
-                      style: TextStyle(
-                        fontSize: 55.sp,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        letterSpacing: 1.2,
+                      Image.asset(
+                        "assets/images/logo_black_bg.png",
+                        height: 80.h,
                       ),
-                    )
+                      SizedBox(width: 3.h),
+                      Text(
+                        "LFTUP",
+                        style: TextStyle(
+                          fontSize: 55.sp,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
                     ],
                   ),
-                SizedBox(height: 330.h),
-                Text(
+                  SizedBox(height: 330.h),
+                  Text(
                     "Welcome ",
-                      style: TextStyle(
-                        fontSize: 28.sp,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                SizedBox(height: 20.h,),
-                SizedBox(
-                  width: double.infinity,
-                  height: 40.h,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context, 
-                        MaterialPageRoute(builder: (context) => const LoginPage()),);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12.r),
-                      ),
-                      elevation: 3,
-                    ),
-                    child: Text(
-                      "Log in",
-                      style: TextStyle(
-                        fontSize: 20.sp,
-                        fontWeight: FontWeight.normal,
-                        letterSpacing: 1.2,
-                      ),
+                    style: TextStyle(
+                      fontSize: 28.sp,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      letterSpacing: 1.2,
                     ),
                   ),
-                ),
-
-                SizedBox(height: 10.h,),
-
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      child: Text(
-                      "New to LFTUP? ",
-                      style: TextStyle(
-                        fontSize: 20.sp,
-                        fontWeight: FontWeight.normal,
-                        color: Colors.white,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    ),
-
-                    SizedBox(
-                      child: TextButton(
+                  SizedBox(height: 20.h),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 40.h,
+                    child: ElevatedButton(
                       onPressed: () {
-                      Navigator.push(
-                        context, 
-                        MaterialPageRoute(builder: (context) => const SignupPage()),);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const LoginPage(),
+                          ),
+                        );
                       },
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.blue,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Colors.black,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                        elevation: 3,
                       ),
                       child: Text(
-                        "Sign up",
+                        "Log in",
                         style: TextStyle(
                           fontSize: 20.sp,
                           fontWeight: FontWeight.normal,
+                          letterSpacing: 1.2,
                         ),
                       ),
                     ),
-                    )
-                  ],
-                )
+                  ),
+
+                  SizedBox(height: 10.h),
+
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        child: Text(
+                          "New to LFTUP? ",
+                          style: TextStyle(
+                            fontSize: 20.sp,
+                            fontWeight: FontWeight.normal,
+                            color: Colors.white,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ),
+
+                      SizedBox(
+                        child: TextButton(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => const SignupPage(),
+                              ),
+                            );
+                          },
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.blue,
+                          ),
+                          child: Text(
+                            "Sign up",
+                            style: TextStyle(
+                              fontSize: 20.sp,
+                              fontWeight: FontWeight.normal,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
-            )
-          )
-
+            ),
+          ),
         ],
-      )
+      ),
     );
   }
 }

@@ -19,16 +19,14 @@ class ExercisePreviousValue extends StatelessWidget {
     String text = "-";
 
     if (weight != null || reps != null) {
-      final weightText = weight?.toStringAsFixed(
-            weight! % 1 == 0 ? 0 : 1,
-          ) ??
-          "-";
+      final weightText =
+          weight?.toStringAsFixed(weight! % 1 == 0 ? 0 : 1) ?? "-";
 
       final repsText = reps?.toString() ?? "-";
 
       text = "$weightText × $repsText";
     } else if (distance != null) {
-      text = "${distance} m";
+      text = "$distance m";
     } else if (duration != null) {
       text = "${duration}s";
     }
@@ -36,9 +34,9 @@ class ExercisePreviousValue extends StatelessWidget {
     return Text(
       text,
       overflow: TextOverflow.ellipsis,
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).disabledColor,
-          ),
+      style: Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(color: Theme.of(context).disabledColor),
     );
   }
 }
