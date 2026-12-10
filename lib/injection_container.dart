@@ -1,5 +1,6 @@
 import 'package:get_it/get_it.dart';
 import 'package:liftup/core/database/db_helper.dart';
+import 'package:liftup/core/database/user_health_local_data_source.dart';
 import 'package:liftup/core/errors/error_cubit.dart';
 import 'package:liftup/core/services/firebase_auth_service.dart';
 import 'package:liftup/core/services/firestore_service.dart';
@@ -47,6 +48,9 @@ Future<void> init() async {
   );
   sl.registerLazySingleton<RoutineLocalDataSource>(
     () => RoutineLocalDataSourceImpl(dbHelper: sl())
+  );
+  sl.registerLazySingleton<UserHealthLocalDataSource>(
+    () => UserHealthLocalDataSource(dbHelper: sl()),
   );
 
   // Data source - remote

@@ -39,12 +39,13 @@ class _WorkoutStreakCardState extends State<WorkoutStreakCard> {
           ? await db.query(
               'tb_workout_session',
               columns: ['ws_start_time', 'timestamp'],
-              where: 'ws_user_id = ?',
+              where: 'ws_user_id = ? AND deleted_at IS NULL',
               whereArgs: [userId],
             )
           : await db.query(
               'tb_workout_session',
               columns: ['ws_start_time', 'timestamp'],
+              where: 'deleted_at IS NULL',
             );
 
       final days = <DateTime>{};

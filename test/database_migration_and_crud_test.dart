@@ -1,0 +1,227 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:liftup/core/database/db_helper.dart';
+import 'package:liftup/core/database/user_health_local_data_source.dart';
+import 'package:liftup/core/utils/uuid_generator.dart';
+import 'package:liftup/core/utils/weight_converter.dart';
+import 'package:liftup/feature/workout/data/datasources/local/routine_local_data_source.dart';
+import 'package:liftup/feature/workout/data/models/routine_exercise_model.dart';
+import 'package:liftup/feature/workout/data/models/routine_model.dart';
+import 'package:liftup/feature/workout/data/models/routine_set_model.dart';
+import 'package:liftup/feature/workout/data/models/workout_set_model.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  sqfliteFfiInit();
+
+  Future<Database> openFreshV2Db() async {
+    final db = await databaseFactoryFfi.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(
+        version: DBHelper.databaseVersion,
+        onCreate: DBHelper.createTables,
+        onOpen: (db) async => db.execute('PRAGMA foreign_keys = ON;'),
+        singleInstance: false,
+      ),
+    );
+    DBHelper.setTestDatabase(db);
+    return db;
+  }
+
+  group('LiftUp Database Architecture & Migration Tests', () {
+    test('UuidGenerator generates valid unique v4 UUIDs', () {
+      final uuids = List.generate(50, (_) => UuidGenerator.v4()).toSet();
+      expect(uuids.length, 50);
+      final regex = RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      );
+      for (final id in uuids) {
+        expect(regex.hasMatch(id), isTrue);
+      }
+    });
+
+    test('WeightConverter stores canonical kg and converts to lbs', () {
+      final kg = WeightConverter.toStorageKg(220.462262185, unit: 'lbs');
+      expect(kg, closeTo(100.0, 0.001));
+      expect(WeightConverter.fromStorageKg(100.0, unit: 'lbs'), closeTo(220.46, 0.01));
+      expect(WeightConverter.formatWeight(80.0, unit: 'kg'), '80.0 kg');
+    });
+
+    test('v1 schema creates all 14 tables, audit columns, and view', () async {
+      final db = await openFreshV2Db();
+
+      final tables = (await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+      )).map((r) => r['name']).toSet();
+
+      expect(
+        tables,
+        containsAll([
+          'tb_person_mtr',
+          'tb_exercise_mtr',
+          'tb_exercise_type_mtr',
+          'tb_exercise_muscle',
+          'tb_routine_header',
+          'tb_routine_detail',
+          'tb_routine_set',
+          'tb_workout_session',
+          'tb_workout_exercise',
+          'tb_workout_set',
+          'tb_workout_media',
+          'tb_body_weight',
+          'tb_body_measurement',
+          'tb_user_settings',
+        ]),
+      );
+
+      final workoutSetCols = (await db.rawQuery(
+        'PRAGMA table_info(tb_workout_set)',
+      )).map((r) => r['name']).toSet();
+      expect(
+        workoutSetCols,
+        containsAll([
+          'sync_id',
+          'wset_set_type',
+          'wset_rpe',
+          'wset_is_completed',
+          'wset_completed_at',
+          'created_at',
+          'updated_at',
+          'deleted_at',
+        ]),
+      );
+
+      await db.close();
+    });
+
+    test('Workout sets CRUD, completion, soft delete, and FK constraints', () async {
+      final db = await openFreshV2Db();
+      final ds = RoutineLocalDataSourceImpl(dbHelper: DBHelper());
+
+      await db.insert('tb_person_mtr', {'person_id': 1, 'person_user_name': 'u1'});
+      await db.insert('tb_exercise_mtr', {'exercise_id': 1, 'exercise_name': 'Squat'});
+      final rhId = await ds.saveRoutineHeader(
+        RoutineModel(routineId: 0, routineName: 'Leg Day', routineCreatedPersonId: 1),
+      );
+      final rdId = await ds.saveRoutineDetail(
+        RoutineExerciseModel(exerciseId: 1, routineID: rhId, setValueList: [], exerciseType: 2),
+      );
+      final rsId = await ds.saveWorkoutSet(
+        RoutineSetModel(setRoutineDetailId: rdId, setCount: 1, setWeight: 100.0, setRepsCount: 5),
+      );
+
+      await ds.saveUserWorkoutData(
+        WorkoutSessionEntity(
+          workoutSessionId: null,
+          routineId: rhId,
+          routineName: 'Leg Day',
+          userId: 1,
+          startTime: DateTime.now(),
+          endTime: DateTime.now(),
+          isCompleted: true,
+          totalSets: 2,
+          totalVolume: 1000,
+          durationMs: 1800000,
+          exerciseList: [
+            RoutineExerciseEntity(
+              exerciseId: 1,
+              exerciseType: 2,
+              setValueList: [
+                RoutineSetEntity(
+                  setId: rsId,
+                  setCount: 1,
+                  setWeight: 100.0,
+                  setRepsCount: 5,
+                  setType: 'normal',
+                  rpe: 8.5,
+                  isCompleted: true,
+                ),
+                RoutineSetEntity(
+                  setCount: 2,
+                  setWeight: 105.0,
+                  setRepsCount: 5,
+                  setType: 'dropset',
+                  isCompleted: false,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      final weRow = (await db.query('tb_workout_exercise')).first;
+      final weId = weRow['we_id'] as int;
+      final sets = await ds.getWorkoutSetsForExercise(weId);
+      expect(sets.length, 2);
+      expect(sets[0].isCompleted, isTrue);
+      expect(sets[0].rpe, 8.5);
+      expect(sets[1].isCompleted, isFalse);
+      expect(sets[1].setType, 'dropset');
+
+      // Complete second set individually
+      await ds.completeWorkoutSet(sets[1].workoutSetId!, rpe: 9.0);
+      final updatedSets = await ds.getWorkoutSetsForExercise(weId);
+      expect(updatedSets[1].isCompleted, isTrue);
+      expect(updatedSets[1].rpe, 9.0);
+      expect(updatedSets[1].completedAt, isNotNull);
+
+      // Soft delete first set without affecting second set
+      await ds.softDeleteWorkoutSet(sets[0].workoutSetId!);
+      final afterDelete = await ds.getWorkoutSetsForExercise(weId);
+      expect(afterDelete.length, 1);
+      expect(afterDelete.first.workoutSetId, sets[1].workoutSetId);
+
+      // Soft delete routine hides it from vw_routine_full
+      expect((await ds.getRoutineList(1)).isNotEmpty, isTrue);
+      await ds.softDeleteRoutine(rhId);
+      expect((await ds.getRoutineList(1)).isEmpty, isTrue);
+
+      // FK constraint enforcement check
+      expect(
+        () => ds.insertWorkoutSet(
+          const WorkoutSetModel(workoutExerciseId: 99999, setIndex: 1),
+        ),
+        throwsA(isA<DatabaseException>()),
+      );
+
+      await db.close();
+    });
+
+    test('Body weight (kg), measurements, and user settings CRUD', () async {
+      final db = await openFreshV2Db();
+      final healthDs = UserHealthLocalDataSource(dbHelper: DBHelper());
+
+      final bwId = await healthDs.addBodyWeight(
+        userId: 1,
+        weight: 176.37,
+        inputUnit: 'lbs',
+      );
+      final weights = await healthDs.getBodyWeights(1);
+      expect(weights.length, 1);
+      expect(weights.first['bw_weight_kg'] as double, closeTo(80.0, 0.05));
+
+      await healthDs.softDeleteBodyWeight(bwId);
+      expect((await healthDs.getBodyWeights(1)).isEmpty, isTrue);
+
+      await healthDs.addBodyMeasurement(
+        userId: 1,
+        partName: 'chest',
+        value: 102.5,
+      );
+      expect((await healthDs.getBodyMeasurements(1)).length, 1);
+
+      await healthDs.upsertUserSettings(
+        userId: 1,
+        weightUnit: 'lbs',
+        themeMode: 'dark',
+      );
+      final settings = await healthDs.getUserSettings(1);
+      expect(settings?['us_weight_unit'], 'lbs');
+      expect(settings?['us_theme_mode'], 'dark');
+
+      await db.close();
+    });
+  });
+}
