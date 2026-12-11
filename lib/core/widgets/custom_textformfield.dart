@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:liftup/core/theme/theme_extensions.dart';
 
 class CustomTextformfield extends StatefulWidget  {
 
@@ -44,19 +45,20 @@ class _CustomTextformfieldState extends State<CustomTextformfield> {
       validator: widget.validation,
       onChanged: widget.onChanged,
       decoration: InputDecoration(
-        border: UnderlineInputBorder(),
+        border: const UnderlineInputBorder(),
         enabledBorder: UnderlineInputBorder(
-          borderSide: BorderSide(color: Colors.grey), // default line color
+          borderSide: BorderSide(color: context.app.border),
         ),
         focusedBorder: UnderlineInputBorder(
-          borderSide: BorderSide(color: Colors.blue, width: 2), // when focused
+          borderSide: BorderSide(color: context.colors.primary, width: 2),
         ),
         hintText: widget.hintText,
-        hintStyle: TextStyle(
-          color: Colors.grey,
-          fontSize: 15,
-        )
-      )
+        hintStyle: widget.hintStyle ??
+            TextStyle(
+              color: context.app.textSecondary,
+              fontSize: 15,
+            ),
+      ),
     );
   }
 }

@@ -1,6 +1,6 @@
 class Constants {
-
-  static const String baseUrl = "https://raw.githubusercontent.com/theAbinash/workout-exercises/refs/heads/main/exercises.json";
+  static const String baseUrl =
+      "https://raw.githubusercontent.com/theAbinash/workout-exercises/refs/heads/main/exercises.json";
   static const String userTokenKey = "USER_TOKEN";
 
   static const int personSexMale = 1;
@@ -21,5 +21,5 @@ class Constants {
   static const int mediaTypePhoto = 1;
   static const int mediaTypeVideo = 2;
 
-  static const int _avgSecondsPerSet = 30;
+  //static const int _avgSecondsPerSet = 30;
 }

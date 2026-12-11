@@ -97,8 +97,6 @@ class _AppInputFieldState extends State<AppInputField> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return SizedBox(
       width: widget.width?.w,
       height: widget.maxLines == 1 ? widget.height.h : null,
@@ -118,18 +116,17 @@ class _AppInputFieldState extends State<AppInputField> {
         onEditingComplete: widget.onEditingComplete,
         inputFormatters: widget.inputFormatters,
         decoration: InputDecoration(
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: 10.w,
-            vertical: 8.h,
-          ),
+          contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
           hintText: widget.hintText,
           prefixText: widget.prefixText,
           suffixText: widget.suffixText,
           border: widget.showBorder ? null : InputBorder.none,
           enabledBorder: widget.showBorder ? null : InputBorder.none,
           focusedBorder: widget.showBorder
-            ? null
-            : const UnderlineInputBorder(borderSide: BorderSide(color: Colors.blue, width: 1.5)),
+              ? null
+              : const UnderlineInputBorder(
+                  borderSide: BorderSide(color: Colors.blue, width: 1.5),
+                ),
         ),
       ),
     );

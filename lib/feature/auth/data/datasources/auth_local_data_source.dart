@@ -1,5 +1,5 @@
-
 import 'package:liftup/core/database/db_helper.dart';
+import 'package:liftup/core/utils/uuid_generator.dart';
 import 'package:liftup/feature/auth/data/models/user_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -12,21 +12,23 @@ abstract class AuthLocalDataSource {
 }
 
 class AuthLocalDataSourceImpl implements AuthLocalDataSource {
-
   final DBHelper dbHelper;
   final SharedPreferences prefs;
 
-  static const _keyUserId = "logged_in_user_id";
+  static const _keyUserId = 'logged_in_user_id';
 
-  AuthLocalDataSourceImpl({
-    required this.dbHelper,
-    required this.prefs
-  });
+  AuthLocalDataSourceImpl({required this.dbHelper, required this.prefs});
 
   @override
   Future<int> insertUser(UserModel user) async {
     final db = await dbHelper.database;
-    final userId = await db.insert('tb_person_mtr', user.toMap());
+    final now = DateTime.now().toIso8601String();
+    final userId = await db.insert('tb_person_mtr', {
+      ...user.toMap(),
+      'sync_id': UuidGenerator.v4(),
+      'created_at': now,
+      'updated_at': now,
+    });
     await prefs.setInt(_keyUserId, userId);
     return userId;
   }
@@ -36,11 +38,11 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
     final db = await dbHelper.database;
     final userId = prefs.getInt(_keyUserId);
 
-    if(userId == null) return null;
+    if (userId == null) return null;
 
     final result = await db.query(
       'tb_person_mtr',
-      where: 'person_id = ?',
+      where: 'person_id = ? AND deleted_at IS NULL',
       whereArgs: [userId],
     );
 
@@ -55,7 +57,7 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
     final db = await dbHelper.database;
     final result = await db.query(
       'tb_person_mtr',
-      where: 'person_email = ? AND person_user_password = ?',
+      where: 'person_email = ? AND person_user_password = ? AND deleted_at IS NULL',
       whereArgs: [email, password],
     );
 
@@ -75,11 +77,12 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
   @override
   Future<int> deleteUser(int id) async {
     final db = await dbHelper.database;
-    return await db.delete(
+    final now = DateTime.now().toIso8601String();
+    return await db.update(
       'tb_person_mtr',
-      where: 'person_id = ?',
+      {'deleted_at': now, 'updated_at': now},
+      where: 'person_id = ? AND deleted_at IS NULL',
       whereArgs: [id],
     );
   }
-  
 }

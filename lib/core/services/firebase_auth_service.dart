@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:liftup/core/services/firestore_service.dart';
 
+class GoogleSignInCanceledException implements Exception {}
+
 class FirebaseAuthService {
   static const String _googleServerClientId =
       '667118765298-medlo3ugrc1f93vb7frbla00jbvj5hbp.apps.googleusercontent.com';
@@ -75,14 +77,25 @@ class FirebaseAuthService {
       credential = await _auth.signInWithPopup(GoogleAuthProvider());
     } else {
       await _ensureGoogleInitialized();
-      final GoogleSignInAccount googleUser =
-          await GoogleSignIn.instance.authenticate();
-      final GoogleSignInAuthentication googleAuth = googleUser.authentication;
+      try {
+        final GoogleSignInAccount googleUser =
+            await GoogleSignIn.instance.authenticate();
+        final GoogleSignInAuthentication googleAuth = googleUser.authentication;
 
-      final AuthCredential oauthCredential = GoogleAuthProvider.credential(
-        idToken: googleAuth.idToken,
-      );
-      credential = await _auth.signInWithCredential(oauthCredential);
+        if (googleAuth.idToken == null) {
+          throw Exception('Google Sign-In did not return an ID token.');
+        }
+
+        final AuthCredential oauthCredential = GoogleAuthProvider.credential(
+          idToken: googleAuth.idToken,
+        );
+        credential = await _auth.signInWithCredential(oauthCredential);
+      } on GoogleSignInException catch (e) {
+        if (e.code == GoogleSignInExceptionCode.canceled) {
+          throw GoogleSignInCanceledException();
+        }
+        throw Exception(e.description ?? 'Google Sign-In error (${e.code.name})');
+      }
     }
 
     if (credential.user != null) {
