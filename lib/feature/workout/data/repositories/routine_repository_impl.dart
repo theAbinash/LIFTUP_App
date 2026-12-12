@@ -3,6 +3,7 @@ import 'package:liftup/feature/workout/data/datasources/local/routine_local_data
 import 'package:liftup/feature/workout/data/models/routine_model.dart';
 import 'package:liftup/feature/workout/data/models/routine_exercise_model.dart';
 import 'package:liftup/feature/workout/data/models/routine_set_model.dart';
+import 'package:liftup/feature/workout/data/models/workout_set_model.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_folder_entity.dart';
@@ -294,5 +295,93 @@ class RoutineRepositoryImpl implements RoutineRepository {
     await localDataSource.reorderRoutines(routineIds);
   }
 
+  @override
+  Future<WorkoutSessionEntity> startOrResumeWorkoutSession(
+    WorkoutSessionEntity session,
+  ) async {
+    return await localDataSource.startOrResumeWorkoutSession(session);
+  }
 
+  @override
+  Future<WorkoutSessionEntity?> getUnfinishedWorkoutSession() async {
+    final userId = await SessionManager.getUserId() ?? 0;
+    return await localDataSource.getUnfinishedWorkoutSession(userId);
+  }
+
+  @override
+  Future<void> discardActiveWorkoutSession(int workoutSessionId) async {
+    await localDataSource.discardActiveWorkoutSession(workoutSessionId);
+  }
+
+  @override
+  Future<Map<int, Map<int, WorkoutSetModel>>> getLatestPreviousPerformance(
+    List<int> exerciseIds,
+  ) async {
+    final userId = await SessionManager.getUserId() ?? 0;
+    return await localDataSource.getLatestPreviousPerformance(
+      userId,
+      exerciseIds,
+    );
+  }
+
+  @override
+  Future<int> upsertActiveWorkoutSet(
+    int workoutExerciseId,
+    RoutineSetEntity set,
+  ) async {
+    return await localDataSource.upsertActiveWorkoutSet(workoutExerciseId, set);
+  }
+
+  @override
+  Future<void> softDeleteWorkoutSet(int workoutSetId) async {
+    await localDataSource.softDeleteWorkoutSet(workoutSetId);
+  }
+
+  @override
+  Future<int> addExerciseToActiveSession(
+    int workoutSessionId,
+    RoutineExerciseEntity exercise,
+    int orderIndex,
+  ) async {
+    return await localDataSource.addExerciseToActiveSession(
+      workoutSessionId,
+      exercise,
+      orderIndex,
+    );
+  }
+
+  @override
+  Future<void> swapExerciseInActiveSession(
+    int oldWorkoutExerciseId,
+    RoutineExerciseEntity newExercise,
+    int orderIndex,
+    int workoutSessionId,
+  ) async {
+    await localDataSource.swapExerciseInActiveSession(
+      oldWorkoutExerciseId,
+      newExercise,
+      orderIndex,
+      workoutSessionId,
+    );
+  }
+
+  @override
+  Future<void> updateActiveWorkoutExerciseState({
+    required int workoutExerciseId,
+    bool? isSkipped,
+    String? notes,
+    int? orderIndex,
+  }) async {
+    await localDataSource.updateActiveWorkoutExerciseState(
+      workoutExerciseId: workoutExerciseId,
+      isSkipped: isSkipped,
+      notes: notes,
+      orderIndex: orderIndex,
+    );
+  }
+
+  @override
+  Future<void> removeExerciseFromActiveSession(int workoutExerciseId) async {
+    await localDataSource.removeExerciseFromActiveSession(workoutExerciseId);
+  }
 }

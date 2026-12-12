@@ -13,6 +13,7 @@ import 'package:liftup/feature/workout/data/models/workout_set_model.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
+import 'package:liftup/feature/workout/presentation/widgets/plate_calculator_sheet.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -306,6 +307,144 @@ void main() {
       expect(rows[0]['superset_group'], 1);
       expect(rows[1]['exercise_seq_no'], 2);
       expect(rows[1]['superset_group'], 1);
+
+      await db.close();
+    });
+
+    test('Phase 3: Active session recovery, no duplicate sessions, previous performance, set types & RPE, plate calculator', () async {
+      final db = await openFreshV2Db();
+      final routineDs = RoutineLocalDataSourceImpl(dbHelper: DBHelper());
+
+      await db.insert('tb_person_mtr', {'person_id': 1, 'person_user_name': 'u1'});
+      await db.insert('tb_exercise_mtr', {
+        'exercise_id': 101,
+        'exercise_name': 'Barbell Bench Press',
+        'exercise_etm_id': 1,
+      });
+      await db.insert('tb_exercise_mtr', {
+        'exercise_id': 102,
+        'exercise_name': 'Incline Dumbbell Press',
+        'exercise_etm_id': 1,
+      });
+
+      // 1. Seed a completed workout session (ws_status = 1)
+      final completedSession = WorkoutSessionEntity(
+        workoutSessionId: null,
+        routineId: 0,
+        routineName: 'Push History',
+        userId: 1,
+        startTime: DateTime.now().subtract(const Duration(days: 2)),
+        endTime: DateTime.now().subtract(const Duration(days: 2)).add(const Duration(minutes: 45)),
+        isCompleted: true,
+        totalSets: 2,
+        totalVolume: 800,
+        durationMs: 2700000,
+        exerciseList: [
+          RoutineExerciseEntity(
+            exerciseId: 101,
+            exerciseName: 'Barbell Bench Press',
+            exerciseType: 1,
+            setValueList: [
+              RoutineSetEntity(
+                setCount: 1,
+                setWeight: 40,
+                setRepsCount: 10,
+                setType: 'warmup',
+                isCompleted: true,
+              ),
+              RoutineSetEntity(
+                setCount: 2,
+                setWeight: 80,
+                setRepsCount: 10,
+                setType: 'normal',
+                rpe: 8.5,
+                isCompleted: true,
+              ),
+            ],
+          ),
+        ],
+      );
+      await routineDs.saveUserWorkoutData(completedSession);
+
+      // 2. Start an active workout session (ws_status = 0)
+      final active = await routineDs.startOrResumeWorkoutSession(
+        WorkoutSessionEntity(
+          workoutSessionId: null,
+          routineId: 0,
+          routineName: 'Today Push',
+          userId: 1,
+          startTime: DateTime.now(),
+          exerciseList: [
+            RoutineExerciseEntity(
+              exerciseId: 101,
+              exerciseName: 'Barbell Bench Press',
+              exerciseType: 1,
+              setValueList: [
+                RoutineSetEntity(setCount: 1, setWeight: 0, setRepsCount: 0),
+                RoutineSetEntity(setCount: 2, setWeight: 0, setRepsCount: 0),
+              ],
+            ),
+          ],
+        ),
+      );
+      expect(active.workoutSessionId, isNotNull);
+      expect(active.exerciseList.first.workoutExerciseId, isNotNull);
+      expect(active.exerciseList.first.setValueList.first.workoutSetId, isNotNull);
+
+      // 3. Upsert set completion with setType = 'dropset' & RPE = 9.0
+      final set2 = active.exerciseList.first.setValueList[1];
+      set2.setWeight = 82.5;
+      set2.setRepsCount = 8;
+      set2.setType = 'dropset';
+      set2.rpe = 9.0;
+      set2.isCompleted = true;
+      set2.completedAt = DateTime.now();
+      await routineDs.upsertActiveWorkoutSet(
+        active.exerciseList.first.workoutExerciseId!,
+        set2,
+      );
+
+      // 4. Verify previous performance ignores unfinished ws_status = 0 and returns ws_status = 1
+      final prevMap = await routineDs.getLatestPreviousPerformance(1, [101]);
+      expect(prevMap[101]?[2]?.actualWeight, 80.0);
+      expect(prevMap[101]?[2]?.actualReps, 10);
+
+      // 5. Recover unfinished session on app restart
+      final recovered = await routineDs.getUnfinishedWorkoutSession(1);
+      expect(recovered, isNotNull);
+      expect(recovered!.workoutSessionId, active.workoutSessionId);
+      expect(recovered.exerciseList.first.setValueList[1].isCompleted, isTrue);
+      expect(recovered.exerciseList.first.setValueList[1].setType, 'dropset');
+      expect(recovered.exerciseList.first.setValueList[1].rpe, 9.0);
+      expect(recovered.exerciseList.first.setValueList[1].prevSetWeight, 80.0);
+
+      // 6. Finish recovered session in-place (must NOT create a duplicate session row)
+      final finishedRecovered = recovered.copyWith(
+        isCompleted: true,
+        endTime: DateTime.now(),
+      );
+      await routineDs.saveUserWorkoutData(finishedRecovered);
+      final sessionsCount = await db.rawQuery(
+        'SELECT COUNT(*) AS cnt FROM tb_workout_session WHERE deleted_at IS NULL',
+      );
+      expect(sessionsCount.first['cnt'], 2); // 1 historical + 1 newly finished
+      expect(await routineDs.getUnfinishedWorkoutSession(1), isNull);
+
+      // 7. Plate calculator math: 70 kg = 20 kg bar + 25 kg per side; 65 kg = 20 kg bar + 20 + 2.5 per side
+      final plateRes = PlateCalculatorHelper.calculate(targetKg: 70.0, barKg: 20.0);
+      expect(plateRes.isExact, isTrue);
+      expect(plateRes.achievedKg, 70.0);
+      expect(plateRes.platesPerSide[25.0], 1);
+
+      final plateRes65 = PlateCalculatorHelper.calculate(targetKg: 65.0, barKg: 20.0);
+      expect(plateRes65.isExact, isTrue);
+      expect(plateRes65.platesPerSide[20.0], 1);
+      expect(plateRes65.platesPerSide[2.5], 1);
+
+      // Unachievable weight check (71 kg with 1.25 kg min plate)
+      final oddRes = PlateCalculatorHelper.calculate(targetKg: 71.0, barKg: 20.0);
+      expect(oddRes.isExact, isFalse);
+      expect(oddRes.achievedKg, 70.0);
 
       await db.close();
     });

@@ -4,7 +4,9 @@ import 'package:liftup/feature/workout/data/models/routine_exercise_model.dart';
 import 'package:liftup/feature/workout/data/models/routine_model.dart';
 import 'package:liftup/feature/workout/data/models/routine_set_model.dart';
 import 'package:liftup/feature/workout/data/models/workout_set_model.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_folder_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
 
 abstract class RoutineLocalDataSource {
@@ -36,6 +38,39 @@ abstract class RoutineLocalDataSource {
     double? rpe,
   });
   Future<int> softDeleteWorkoutSet(int workoutSetId);
+
+  // Active workout session persistence, recovery & previous performance
+  Future<WorkoutSessionEntity> startOrResumeWorkoutSession(
+    WorkoutSessionEntity session,
+  );
+  Future<WorkoutSessionEntity?> getUnfinishedWorkoutSession(int userId);
+  Future<void> discardActiveWorkoutSession(int workoutSessionId);
+  Future<Map<int, Map<int, WorkoutSetModel>>> getLatestPreviousPerformance(
+    int userId,
+    List<int> exerciseIds,
+  );
+  Future<int> upsertActiveWorkoutSet(
+    int workoutExerciseId,
+    RoutineSetEntity set,
+  );
+  Future<int> addExerciseToActiveSession(
+    int workoutSessionId,
+    RoutineExerciseEntity exercise,
+    int orderIndex,
+  );
+  Future<void> swapExerciseInActiveSession(
+    int oldWorkoutExerciseId,
+    RoutineExerciseEntity newExercise,
+    int orderIndex,
+    int workoutSessionId,
+  );
+  Future<void> updateActiveWorkoutExerciseState({
+    required int workoutExerciseId,
+    bool? isSkipped,
+    String? notes,
+    int? orderIndex,
+  });
+  Future<void> removeExerciseFromActiveSession(int workoutExerciseId);
 }
 
 class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
@@ -118,59 +153,123 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
     final now = DateTime.now().toIso8601String();
 
     await db.transaction((txn) async {
-      final wsId = await txn.insert('tb_workout_session', {
-        'sync_id': UuidGenerator.v4(),
-        'ws_rh_id': session.routineId,
-        'ws_routine_name': session.routineName,
-        'ws_user_id': session.userId,
-        'ws_start_time': session.startTime.toIso8601String(),
-        'ws_end_time': session.endTime?.toIso8601String(),
-        'ws_status': session.isCompleted ? 1 : 0,
-        'ws_total_volume': session.totalVolume,
-        'ws_total_sets': session.totalSets,
-        'ws_total_duration': session.durationMs,
-        'ws_notes': session.notes,
-        'timestamp': now,
-        'created_at': now,
-        'updated_at': now,
-      });
-
-      for (int i = 0; i < session.exerciseList.length; i++) {
-        final ex = session.exerciseList[i];
-
-        final weId = await txn.insert('tb_workout_exercise', {
+      int wsId;
+      if (session.workoutSessionId != null) {
+        wsId = session.workoutSessionId!;
+        await txn.update(
+          'tb_workout_session',
+          {
+            'ws_routine_name': session.routineName,
+            'ws_end_time': (session.endTime ?? DateTime.now()).toIso8601String(),
+            'ws_status': session.isCompleted ? 1 : 0,
+            'ws_total_volume': session.totalVolume,
+            'ws_total_sets': session.totalSets,
+            'ws_total_duration': session.durationMs,
+            'ws_notes': session.notes,
+            'updated_at': now,
+          },
+          where: 'ws_id = ? AND deleted_at IS NULL',
+          whereArgs: [wsId],
+        );
+      } else {
+        wsId = await txn.insert('tb_workout_session', {
           'sync_id': UuidGenerator.v4(),
-          'we_ws_id': wsId,
-          'we_exercise_id': ex.exerciseId,
-          'we_order': ex.exerciseSeqNo ?? (i + 1),
-          'we_notes': ex.exerciseNote,
+          'ws_rh_id': session.routineId > 0 ? session.routineId : null,
+          'ws_routine_name': session.routineName,
+          'ws_user_id': session.userId,
+          'ws_start_time': session.startTime.toIso8601String(),
+          'ws_end_time': session.endTime?.toIso8601String(),
+          'ws_status': session.isCompleted ? 1 : 0,
+          'ws_total_volume': session.totalVolume,
+          'ws_total_sets': session.totalSets,
+          'ws_total_duration': session.durationMs,
+          'ws_notes': session.notes,
           'timestamp': now,
           'created_at': now,
           'updated_at': now,
         });
+      }
 
-        for (int j = 0; j < ex.setValueList.length; j++) {
-          final set = ex.setValueList[j];
+      for (int i = 0; i < session.exerciseList.length; i++) {
+        final ex = session.exerciseList[i];
 
-          await txn.insert('tb_workout_set', {
+        int weId;
+        if (ex.workoutExerciseId != null) {
+          weId = ex.workoutExerciseId!;
+          await txn.update(
+            'tb_workout_exercise',
+            {
+              'we_exercise_id': ex.exerciseId,
+              'we_order': i + 1,
+              'we_notes': ex.exerciseNote,
+              'we_is_skipped': ex.isSkipped ? 1 : 0,
+              'we_superset_group': ex.supersetGroup,
+              'updated_at': now,
+            },
+            where: 'we_id = ? AND deleted_at IS NULL',
+            whereArgs: [weId],
+          );
+        } else {
+          weId = await txn.insert('tb_workout_exercise', {
             'sync_id': UuidGenerator.v4(),
-            'wset_we_id': weId,
-            'wset_rs_id': set.setId,
-            'wset_set': set.setCount > 0 ? set.setCount : (j + 1),
-            'wset_actual_reps': set.setRepsCount,
-            'wset_actual_weight': set.setWeight,
-            'wset_actual_duration': set.setDuration,
-            'wset_actual_distance': set.setDistance,
-            'wset_set_type': set.setType,
-            'wset_rpe': set.rpe,
-            'wset_is_completed': set.isCompleted ? 1 : 0,
-            'wset_completed_at': set.isCompleted
-                ? (set.completedAt?.toIso8601String() ?? now)
-                : null,
+            'we_ws_id': wsId,
+            'we_exercise_id': ex.exerciseId,
+            'we_order': ex.exerciseSeqNo ?? (i + 1),
+            'we_notes': ex.exerciseNote,
+            'we_is_skipped': ex.isSkipped ? 1 : 0,
+            'we_superset_group': ex.supersetGroup,
             'timestamp': now,
             'created_at': now,
             'updated_at': now,
           });
+          ex.workoutExerciseId = weId;
+        }
+
+        for (int j = 0; j < ex.setValueList.length; j++) {
+          final set = ex.setValueList[j];
+          final setIndex = set.setCount > 0 ? set.setCount : (j + 1);
+          final completedAt = set.isCompleted
+              ? (set.completedAt?.toIso8601String() ?? now)
+              : null;
+
+          if (set.workoutSetId != null) {
+            await txn.update(
+              'tb_workout_set',
+              {
+                'wset_set': setIndex,
+                'wset_actual_reps': set.setRepsCount,
+                'wset_actual_weight': set.setWeight,
+                'wset_actual_duration': set.setDuration,
+                'wset_actual_distance': set.setDistance,
+                'wset_set_type': set.setType,
+                'wset_rpe': set.rpe,
+                'wset_is_completed': set.isCompleted ? 1 : 0,
+                'wset_completed_at': completedAt,
+                'updated_at': now,
+              },
+              where: 'wset_id = ? AND deleted_at IS NULL',
+              whereArgs: [set.workoutSetId],
+            );
+          } else {
+            final newSetId = await txn.insert('tb_workout_set', {
+              'sync_id': UuidGenerator.v4(),
+              'wset_we_id': weId,
+              'wset_rs_id': (set.setId != null && set.setId! > 0) ? set.setId : null,
+              'wset_set': setIndex,
+              'wset_actual_reps': set.setRepsCount,
+              'wset_actual_weight': set.setWeight,
+              'wset_actual_duration': set.setDuration,
+              'wset_actual_distance': set.setDistance,
+              'wset_set_type': set.setType,
+              'wset_rpe': set.rpe,
+              'wset_is_completed': set.isCompleted ? 1 : 0,
+              'wset_completed_at': completedAt,
+              'timestamp': now,
+              'created_at': now,
+              'updated_at': now,
+            });
+            set.workoutSetId = newSetId;
+          }
         }
       }
     });
@@ -487,5 +586,565 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
       where: 'wset_id = ? AND deleted_at IS NULL',
       whereArgs: [workoutSetId],
     );
+  }
+
+  @override
+  Future<WorkoutSessionEntity> startOrResumeWorkoutSession(
+    WorkoutSessionEntity session,
+  ) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+
+    if (session.workoutSessionId != null) {
+      final existing = await db.query(
+        'tb_workout_session',
+        columns: ['ws_id'],
+        where: 'ws_id = ? AND deleted_at IS NULL',
+        whereArgs: [session.workoutSessionId],
+      );
+      if (existing.isNotEmpty) {
+        return session;
+      }
+    }
+
+    late int wsId;
+    await db.transaction((txn) async {
+      wsId = await txn.insert('tb_workout_session', {
+        'sync_id': UuidGenerator.v4(),
+        'ws_rh_id': session.routineId > 0 ? session.routineId : null,
+        'ws_routine_name': session.routineName,
+        'ws_user_id': session.userId,
+        'ws_start_time': session.startTime.toIso8601String(),
+        'ws_end_time': null,
+        'ws_status': 0,
+        'ws_total_volume': session.totalVolume,
+        'ws_total_sets': session.totalSets,
+        'ws_total_duration': session.durationMs,
+        'ws_notes': session.notes,
+        'ws_paused_ms': 0,
+        'ws_is_paused': 0,
+        'timestamp': now,
+        'created_at': now,
+        'updated_at': now,
+      });
+
+      for (int i = 0; i < session.exerciseList.length; i++) {
+        final ex = session.exerciseList[i];
+        final weId = await txn.insert('tb_workout_exercise', {
+          'sync_id': UuidGenerator.v4(),
+          'we_ws_id': wsId,
+          'we_exercise_id': ex.exerciseId,
+          'we_order': ex.exerciseSeqNo ?? (i + 1),
+          'we_notes': ex.exerciseNote,
+          'we_is_skipped': ex.isSkipped ? 1 : 0,
+          'we_superset_group': ex.supersetGroup,
+          'timestamp': now,
+          'created_at': now,
+          'updated_at': now,
+        });
+        ex.workoutExerciseId = weId;
+
+        for (int j = 0; j < ex.setValueList.length; j++) {
+          final set = ex.setValueList[j];
+          final wsetId = await txn.insert('tb_workout_set', {
+            'sync_id': UuidGenerator.v4(),
+            'wset_we_id': weId,
+            'wset_rs_id': (set.setId != null && set.setId! > 0) ? set.setId : null,
+            'wset_set': set.setCount > 0 ? set.setCount : (j + 1),
+            'wset_actual_reps': set.setRepsCount,
+            'wset_actual_weight': set.setWeight,
+            'wset_actual_duration': set.setDuration,
+            'wset_actual_distance': set.setDistance,
+            'wset_set_type': set.setType,
+            'wset_rpe': set.rpe,
+            'wset_is_completed': set.isCompleted ? 1 : 0,
+            'wset_completed_at': set.isCompleted
+                ? (set.completedAt?.toIso8601String() ?? now)
+                : null,
+            'timestamp': now,
+            'created_at': now,
+            'updated_at': now,
+          });
+          set.workoutSetId = wsetId;
+        }
+      }
+    });
+
+    return WorkoutSessionEntity(
+      workoutSessionId: wsId,
+      routineId: session.routineId,
+      routineName: session.routineName,
+      userId: session.userId,
+      startTime: session.startTime,
+      endTime: session.endTime,
+      notes: session.notes,
+      totalSets: session.totalSets,
+      totalVolume: session.totalVolume,
+      durationMs: session.durationMs,
+      exerciseList: session.exerciseList,
+      isCompleted: false,
+      elapsedMilliseconds: session.elapsedMilliseconds,
+    );
+  }
+
+  @override
+  Future<WorkoutSessionEntity?> getUnfinishedWorkoutSession(int userId) async {
+    final db = await dbHelper.database;
+    final sessionRows = await db.query(
+      'tb_workout_session',
+      where: 'ws_user_id = ? AND ws_status = 0 AND deleted_at IS NULL',
+      whereArgs: [userId],
+      orderBy: 'ws_id DESC',
+      limit: 1,
+    );
+    if (sessionRows.isEmpty) return null;
+
+    final sRow = sessionRows.first;
+    final wsId = sRow['ws_id'] as int;
+    final routineId = sRow['ws_rh_id'] as int?;
+
+    final exerciseRows = await db.rawQuery(
+      '''
+      SELECT
+        we.*,
+        e.exercise_name,
+        e.exercise_etm_id AS exercise_type_id,
+        e.exercise_image_url,
+        (
+          SELECT GROUP_CONCAT(em.em_muscle_name, ', ')
+          FROM tb_exercise_muscle em
+          WHERE em.em_exercise_id = e.exercise_id AND em.deleted_at IS NULL
+        ) AS muscle_names
+      FROM tb_workout_exercise we
+      LEFT JOIN tb_exercise_mtr e ON e.exercise_id = we.we_exercise_id
+      WHERE we.we_ws_id = ? AND we.deleted_at IS NULL
+      ORDER BY we.we_order ASC, we.we_id ASC
+      ''',
+      [wsId],
+    );
+
+    // Fetch routine detail rest times if linked to a routine
+    final restByExerciseId = <int, Map<String, dynamic>>{};
+    if (routineId != null && routineId > 0) {
+      final rdRows = await db.query(
+        'tb_routine_detail',
+        columns: ['rd_exercise_id', 'rd_rest_time', 'rd_is_rest_timer_on'],
+        where: 'rd_rh_id = ? AND deleted_at IS NULL',
+        whereArgs: [routineId],
+      );
+      for (final rd in rdRows) {
+        final exId = rd['rd_exercise_id'] as int?;
+        if (exId != null) restByExerciseId[exId] = rd;
+      }
+    }
+
+    final exerciseIds = exerciseRows
+        .map((r) => r['we_exercise_id'] as int? ?? 0)
+        .where((id) => id > 0)
+        .toSet()
+        .toList();
+    final prevMap = await getLatestPreviousPerformance(userId, exerciseIds);
+
+    final exercises = <RoutineExerciseEntity>[];
+    for (final exRow in exerciseRows) {
+      final weId = exRow['we_id'] as int;
+      final exId = exRow['we_exercise_id'] as int? ?? 0;
+
+      final setRows = await db.query(
+        'tb_workout_set',
+        where: 'wset_we_id = ? AND deleted_at IS NULL',
+        whereArgs: [weId],
+        orderBy: 'wset_set ASC, wset_id ASC',
+      );
+
+      final prevForEx = prevMap[exId] ?? const {};
+      final sets = <RoutineSetEntity>[];
+      for (int j = 0; j < setRows.length; j++) {
+        final sr = setRows[j];
+        final setCount = (sr['wset_set'] as int?) ?? (j + 1);
+        final prev = prevForEx[setCount];
+        sets.add(
+          RoutineSetEntity(
+            workoutSetId: sr['wset_id'] as int?,
+            setId: sr['wset_rs_id'] as int?,
+            setCount: setCount,
+            setWeight: (sr['wset_actual_weight'] as num?)?.toDouble(),
+            setRepsCount: sr['wset_actual_reps'] as int?,
+            setDuration: (sr['wset_actual_duration'] as num?)?.toInt(),
+            setDistance: sr['wset_actual_distance'] as int?,
+            prevSetWeight: prev?.actualWeight,
+            prevRepsCount: prev?.actualReps,
+            prevSetDuration: prev?.actualDuration?.toInt(),
+            prevSetDistance: prev?.actualDistance,
+            setType: (sr['wset_set_type'] as String?) ?? 'normal',
+            rpe: (sr['wset_rpe'] as num?)?.toDouble(),
+            isCompleted: (sr['wset_is_completed'] as int? ?? 0) == 1,
+            completedAt: sr['wset_completed_at'] != null
+                ? DateTime.tryParse(sr['wset_completed_at'] as String)
+                : null,
+          ),
+        );
+      }
+
+      final rdInfo = restByExerciseId[exId];
+      final musclesRaw = (exRow['muscle_names'] as String?) ?? '';
+      exercises.add(
+        RoutineExerciseEntity(
+          workoutExerciseId: weId,
+          exerciseId: exId,
+          exerciseName: exRow['exercise_name'] as String?,
+          exerciseImageUrl: exRow['exercise_image_url'] as String?,
+          routineID: routineId,
+          routineName: sRow['ws_routine_name'] as String?,
+          exerciseSeqNo: exRow['we_order'] as int?,
+          supersetGroup: exRow['we_superset_group'] as int?,
+          isSkipped: (exRow['we_is_skipped'] as int? ?? 0) == 1,
+          exerciseNote: exRow['we_notes'] as String?,
+          exerciseRestTime: (rdInfo?['rd_rest_time'] as int?) ?? 90,
+          restTimerEnabled: (rdInfo?['rd_is_rest_timer_on'] as int? ?? 1) == 1,
+          exerciseType: (exRow['exercise_type_id'] as int?) ?? 1,
+          exerciseBodyParts: musclesRaw.isEmpty
+              ? const []
+              : musclesRaw.split(', ').where((e) => e.isNotEmpty).toList(),
+          setValueList: sets,
+        ),
+      );
+    }
+
+    final startTime =
+        DateTime.tryParse(sRow['ws_start_time'] as String? ?? '') ??
+        DateTime.now();
+    final elapsedMs = DateTime.now().difference(startTime).inMilliseconds;
+
+    return WorkoutSessionEntity(
+      workoutSessionId: wsId,
+      routineId: routineId ?? 0,
+      routineName: (sRow['ws_routine_name'] as String?) ?? 'Workout',
+      userId: userId,
+      startTime: startTime,
+      notes: sRow['ws_notes'] as String?,
+      totalSets: (sRow['ws_total_sets'] as int?) ?? 0,
+      totalVolume: (sRow['ws_total_volume'] as num?)?.toDouble() ?? 0.0,
+      durationMs: (sRow['ws_total_duration'] as num?)?.toInt() ?? 0,
+      exerciseList: exercises,
+      isCompleted: false,
+      elapsedMilliseconds: elapsedMs > 0 ? elapsedMs : 0,
+    );
+  }
+
+  @override
+  Future<void> discardActiveWorkoutSession(int workoutSessionId) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      final weRows = await txn.query(
+        'tb_workout_exercise',
+        columns: ['we_id'],
+        where: 'we_ws_id = ? AND deleted_at IS NULL',
+        whereArgs: [workoutSessionId],
+      );
+      final weIds = weRows.map((r) => r['we_id'] as int).toList();
+      if (weIds.isNotEmpty) {
+        final placeholders = List.filled(weIds.length, '?').join(',');
+        await txn.update(
+          'tb_workout_set',
+          {'deleted_at': now, 'updated_at': now},
+          where: 'wset_we_id IN ($placeholders) AND deleted_at IS NULL',
+          whereArgs: weIds,
+        );
+      }
+      await txn.update(
+        'tb_workout_exercise',
+        {'deleted_at': now, 'updated_at': now},
+        where: 'we_ws_id = ? AND deleted_at IS NULL',
+        whereArgs: [workoutSessionId],
+      );
+      await txn.update(
+        'tb_workout_session',
+        {'deleted_at': now, 'updated_at': now},
+        where: 'ws_id = ? AND deleted_at IS NULL',
+        whereArgs: [workoutSessionId],
+      );
+    });
+  }
+
+  @override
+  Future<Map<int, Map<int, WorkoutSetModel>>> getLatestPreviousPerformance(
+    int userId,
+    List<int> exerciseIds,
+  ) async {
+    final uniqueIds = exerciseIds.where((id) => id > 0).toSet().toList();
+    if (uniqueIds.isEmpty) return {};
+
+    final db = await dbHelper.database;
+    final placeholders = List.filled(uniqueIds.length, '?').join(',');
+
+    final latestRows = await db.rawQuery(
+      '''
+      SELECT we.we_exercise_id AS exercise_id, MAX(ws.ws_id) AS latest_ws_id
+      FROM tb_workout_exercise we
+      INNER JOIN tb_workout_session ws ON ws.ws_id = we.we_ws_id
+      INNER JOIN tb_workout_set wset ON wset.wset_we_id = we.we_id
+      WHERE ws.ws_user_id = ?
+        AND ws.ws_status = 1
+        AND ws.deleted_at IS NULL
+        AND we.deleted_at IS NULL
+        AND wset.deleted_at IS NULL
+        AND wset.wset_is_completed = 1
+        AND we.we_exercise_id IN ($placeholders)
+      GROUP BY we.we_exercise_id
+      ''',
+      [userId, ...uniqueIds],
+    );
+
+    if (latestRows.isEmpty) return {};
+
+    final latestByEx = <int, int>{};
+    for (final row in latestRows) {
+      final exId = row['exercise_id'] as int?;
+      final wsId = row['latest_ws_id'] as int?;
+      if (exId != null && wsId != null) {
+        latestByEx[exId] = wsId;
+      }
+    }
+    if (latestByEx.isEmpty) return {};
+
+    final wsIds = latestByEx.values.toSet().toList();
+    final wsPlaceholders = List.filled(wsIds.length, '?').join(',');
+    final setRows = await db.rawQuery(
+      '''
+      SELECT we.we_exercise_id AS exercise_id, we.we_ws_id AS ws_id, wset.*
+      FROM tb_workout_set wset
+      INNER JOIN tb_workout_exercise we ON we.we_id = wset.wset_we_id
+      WHERE we.we_ws_id IN ($wsPlaceholders)
+        AND we.we_exercise_id IN ($placeholders)
+        AND we.deleted_at IS NULL
+        AND wset.deleted_at IS NULL
+        AND wset.wset_is_completed = 1
+      ORDER BY wset.wset_set ASC, wset.wset_id ASC
+      ''',
+      [...wsIds, ...uniqueIds],
+    );
+
+    final result = <int, Map<int, WorkoutSetModel>>{};
+    for (final row in setRows) {
+      final exId = row['exercise_id'] as int?;
+      final wsId = row['ws_id'] as int?;
+      if (exId == null || wsId == null || latestByEx[exId] != wsId) continue;
+
+      final model = WorkoutSetModel.fromMap(row);
+      result.putIfAbsent(exId, () => {});
+      result[exId]![model.setIndex] = model;
+    }
+    return result;
+  }
+
+  @override
+  Future<int> upsertActiveWorkoutSet(
+    int workoutExerciseId,
+    RoutineSetEntity set,
+  ) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    final completedAt = set.isCompleted
+        ? (set.completedAt?.toIso8601String() ?? now)
+        : null;
+
+    if (set.workoutSetId != null) {
+      await db.update(
+        'tb_workout_set',
+        {
+          'wset_set': set.setCount,
+          'wset_actual_reps': set.setRepsCount,
+          'wset_actual_weight': set.setWeight,
+          'wset_actual_duration': set.setDuration,
+          'wset_actual_distance': set.setDistance,
+          'wset_set_type': set.setType,
+          'wset_rpe': set.rpe,
+          'wset_is_completed': set.isCompleted ? 1 : 0,
+          'wset_completed_at': completedAt,
+          'updated_at': now,
+        },
+        where: 'wset_id = ? AND deleted_at IS NULL',
+        whereArgs: [set.workoutSetId],
+      );
+      return set.workoutSetId!;
+    } else {
+      final newId = await db.insert('tb_workout_set', {
+        'sync_id': UuidGenerator.v4(),
+        'wset_we_id': workoutExerciseId,
+        'wset_rs_id': set.setId,
+        'wset_set': set.setCount,
+        'wset_actual_reps': set.setRepsCount,
+        'wset_actual_weight': set.setWeight,
+        'wset_actual_duration': set.setDuration,
+        'wset_actual_distance': set.setDistance,
+        'wset_set_type': set.setType,
+        'wset_rpe': set.rpe,
+        'wset_is_completed': set.isCompleted ? 1 : 0,
+        'wset_completed_at': completedAt,
+        'timestamp': now,
+        'created_at': now,
+        'updated_at': now,
+      });
+      set.workoutSetId = newId;
+      return newId;
+    }
+  }
+
+  @override
+  Future<int> addExerciseToActiveSession(
+    int workoutSessionId,
+    RoutineExerciseEntity exercise,
+    int orderIndex,
+  ) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    late int weId;
+    await db.transaction((txn) async {
+      weId = await txn.insert('tb_workout_exercise', {
+        'sync_id': UuidGenerator.v4(),
+        'we_ws_id': workoutSessionId,
+        'we_exercise_id': exercise.exerciseId,
+        'we_order': orderIndex,
+        'we_notes': exercise.exerciseNote,
+        'we_is_skipped': exercise.isSkipped ? 1 : 0,
+        'we_superset_group': exercise.supersetGroup,
+        'timestamp': now,
+        'created_at': now,
+        'updated_at': now,
+      });
+      exercise.workoutExerciseId = weId;
+
+      for (int j = 0; j < exercise.setValueList.length; j++) {
+        final set = exercise.setValueList[j];
+        final wsetId = await txn.insert('tb_workout_set', {
+          'sync_id': UuidGenerator.v4(),
+          'wset_we_id': weId,
+          'wset_rs_id': (set.setId != null && set.setId! > 0) ? set.setId : null,
+          'wset_set': set.setCount > 0 ? set.setCount : (j + 1),
+          'wset_actual_reps': set.setRepsCount,
+          'wset_actual_weight': set.setWeight,
+          'wset_actual_duration': set.setDuration,
+          'wset_actual_distance': set.setDistance,
+          'wset_set_type': set.setType,
+          'wset_rpe': set.rpe,
+          'wset_is_completed': set.isCompleted ? 1 : 0,
+          'wset_completed_at': set.isCompleted
+              ? (set.completedAt?.toIso8601String() ?? now)
+              : null,
+          'timestamp': now,
+          'created_at': now,
+          'updated_at': now,
+        });
+        set.workoutSetId = wsetId;
+      }
+    });
+    return weId;
+  }
+
+  @override
+  Future<void> swapExerciseInActiveSession(
+    int oldWorkoutExerciseId,
+    RoutineExerciseEntity newExercise,
+    int orderIndex,
+    int workoutSessionId,
+  ) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.update(
+        'tb_workout_set',
+        {'deleted_at': now, 'updated_at': now},
+        where: 'wset_we_id = ? AND deleted_at IS NULL',
+        whereArgs: [oldWorkoutExerciseId],
+      );
+      await txn.update(
+        'tb_workout_exercise',
+        {'deleted_at': now, 'updated_at': now},
+        where: 'we_id = ? AND deleted_at IS NULL',
+        whereArgs: [oldWorkoutExerciseId],
+      );
+
+      final weId = await txn.insert('tb_workout_exercise', {
+        'sync_id': UuidGenerator.v4(),
+        'we_ws_id': workoutSessionId,
+        'we_exercise_id': newExercise.exerciseId,
+        'we_order': orderIndex,
+        'we_notes': newExercise.exerciseNote,
+        'we_is_skipped': 0,
+        'we_superset_group': newExercise.supersetGroup,
+        'timestamp': now,
+        'created_at': now,
+        'updated_at': now,
+      });
+      newExercise.workoutExerciseId = weId;
+
+      for (int j = 0; j < newExercise.setValueList.length; j++) {
+        final set = newExercise.setValueList[j];
+        final wsetId = await txn.insert('tb_workout_set', {
+          'sync_id': UuidGenerator.v4(),
+          'wset_we_id': weId,
+          'wset_rs_id': (set.setId != null && set.setId! > 0) ? set.setId : null,
+          'wset_set': set.setCount > 0 ? set.setCount : (j + 1),
+          'wset_actual_reps': set.setRepsCount,
+          'wset_actual_weight': set.setWeight,
+          'wset_actual_duration': set.setDuration,
+          'wset_actual_distance': set.setDistance,
+          'wset_set_type': set.setType,
+          'wset_rpe': set.rpe,
+          'wset_is_completed': set.isCompleted ? 1 : 0,
+          'wset_completed_at': set.isCompleted
+              ? (set.completedAt?.toIso8601String() ?? now)
+              : null,
+          'timestamp': now,
+          'created_at': now,
+          'updated_at': now,
+        });
+        set.workoutSetId = wsetId;
+      }
+    });
+  }
+
+  @override
+  Future<void> updateActiveWorkoutExerciseState({
+    required int workoutExerciseId,
+    bool? isSkipped,
+    String? notes,
+    int? orderIndex,
+  }) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    await db.update(
+      'tb_workout_exercise',
+      {
+        if (isSkipped != null) 'we_is_skipped': isSkipped ? 1 : 0,
+        if (notes != null) 'we_notes': notes,
+        if (orderIndex != null) 'we_order': orderIndex,
+        'updated_at': now,
+      },
+      where: 'we_id = ? AND deleted_at IS NULL',
+      whereArgs: [workoutExerciseId],
+    );
+  }
+
+  @override
+  Future<void> removeExerciseFromActiveSession(int workoutExerciseId) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.update(
+        'tb_workout_set',
+        {'deleted_at': now, 'updated_at': now},
+        where: 'wset_we_id = ? AND deleted_at IS NULL',
+        whereArgs: [workoutExerciseId],
+      );
+      await txn.update(
+        'tb_workout_exercise',
+        {'deleted_at': now, 'updated_at': now},
+        where: 'we_id = ? AND deleted_at IS NULL',
+        whereArgs: [workoutExerciseId],
+      );
+    });
   }
 }

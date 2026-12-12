@@ -9,7 +9,9 @@ import 'package:liftup/core/theme/theme_extensions.dart';
 import 'package:liftup/core/widgets/app_scaffold.dart';
 import 'package:liftup/feature/workout/domain/entities/bottom_sheet_menu.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_folder_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
 import 'package:liftup/feature/workout/domain/repositories/routine_repository.dart';
 import 'package:liftup/injection_container.dart' as di;
@@ -42,7 +44,62 @@ class _WorkoutWidget extends State<WorkoutWidget> {
     _loadUserId();
     _loadFolders();
     _pausedSession = widget.pausedSession;
+    if (_pausedSession == null) {
+      _loadUnfinishedSession();
+    }
     context.read<RoutineBloc>().add(LoadRoutine());
+  }
+
+  Future<void> _loadUnfinishedSession() async {
+    final unfinished = await di.sl<RoutineRepository>()
+        .getUnfinishedWorkoutSession();
+    if (!mounted || unfinished == null) return;
+    setState(() {
+      _pausedSession = unfinished;
+    });
+  }
+
+  List<RoutineExerciseEntity> _cloneRoutineExercises(
+    List<RoutineExerciseEntity> source,
+  ) {
+    return source
+        .map(
+          (ex) => RoutineExerciseEntity(
+            workoutId: ex.workoutId,
+            exerciseId: ex.exerciseId,
+            exerciseName: ex.exerciseName,
+            exerciseImageUrl: ex.exerciseImageUrl,
+            routineID: ex.routineID,
+            routineName: ex.routineName,
+            exerciseNote: ex.exerciseNote,
+            exerciseRestTime: ex.exerciseRestTime,
+            restTimerEnabled: ex.restTimerEnabled,
+            exerciseSeqNo: ex.exerciseSeqNo,
+            supersetGroup: ex.supersetGroup,
+            exerciseType: ex.exerciseType,
+            exerciseBodyParts: List<String>.from(ex.exerciseBodyParts),
+            exerciseEquipments: List<String>.from(ex.exerciseEquipments),
+            setValueList: ex.setValueList
+                .map(
+                  (s) => RoutineSetEntity(
+                    setId: s.setId,
+                    setRoutineDetailId: s.setRoutineDetailId,
+                    setCount: s.setCount,
+                    setWeight: s.setWeight,
+                    setRepsCount: s.setRepsCount,
+                    setDistance: s.setDistance,
+                    setDuration: s.setDuration,
+                    prevSetWeight: s.prevSetWeight,
+                    prevRepsCount: s.prevRepsCount,
+                    prevSetDistance: s.prevSetDistance,
+                    prevSetDuration: s.prevSetDuration,
+                    setType: s.setType,
+                  ),
+                )
+                .toList(),
+          ),
+        )
+        .toList();
   }
 
   Future<void> _loadFolders() async {
@@ -224,8 +281,32 @@ class _WorkoutWidget extends State<WorkoutWidget> {
                     ),
                     SizedBox(height: 10.h),
                     GestureDetector(
-                      onTap: () {
-                        // Handle Empty Workout Start
+                      onTap: () async {
+                        final session = WorkoutSessionEntity(
+                          workoutSessionId: null,
+                          routineName: 'Empty Workout',
+                          startTime: DateTime.now(),
+                          exerciseList: [],
+                          routineId: 0,
+                          userId: userId == 0 ? 1 : userId,
+                        );
+                        final returned = await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => BlocProvider(
+                              create: (_) =>
+                                  WorkoutSessionBloc()
+                                    ..add(const WorkoutStarted()),
+                              child: WorkoutSessionPage(session: session),
+                            ),
+                          ),
+                        );
+                        if (returned != null && mounted) {
+                          final paused = returned as WorkoutSessionEntity;
+                          if (!paused.isCompleted) {
+                            setState(() => _pausedSession = paused);
+                          }
+                        }
                       },
                       child: Container(
                         padding: EdgeInsets.all(12.w),
@@ -585,8 +666,13 @@ class _WorkoutWidget extends State<WorkoutWidget> {
                     SizedBox(width: 20.w),
 
                     TextButton.icon(
-                      onPressed: () {
+                      onPressed: () async {
+                        final wsId = _pausedSession?.workoutSessionId;
                         setState(() => _pausedSession = null);
+                        if (wsId != null) {
+                          await di.sl<RoutineRepository>()
+                              .discardActiveWorkoutSession(wsId);
+                        }
                       },
                       icon: const Icon(Icons.close, color: Colors.red),
                       label: const Text(
@@ -730,10 +816,12 @@ class _WorkoutWidget extends State<WorkoutWidget> {
                   ),
                   onPressed: () async {
                     final session = WorkoutSessionEntity(
-                      workoutSessionId: DateTime.now().millisecondsSinceEpoch,
+                      workoutSessionId: null,
                       routineName: routine.routineName,
                       startTime: DateTime.now(),
-                      exerciseList: routine.workoutList ?? [],
+                      exerciseList: _cloneRoutineExercises(
+                        routine.workoutList ?? [],
+                      ),
                       routineId: routine.routineId,
                       userId: userId == 0 ? 1 : userId,
                     );
