@@ -418,4 +418,30 @@ class RoutineRepositoryImpl implements RoutineRepository {
   ) async {
     await localDataSource.applyRoutineTargetUpdates(routineId, session);
   }
+
+  @override
+  Future<List<({WorkoutSessionEntity session, int exerciseCount})>>
+  getWorkoutHistory() async {
+    final userId = await SessionManager.getUserId() ?? 0;
+    return await localDataSource.getWorkoutHistory(userId);
+  }
+
+  @override
+  Future<WorkoutSessionEntity?> getWorkoutSessionDetail(
+    int workoutSessionId,
+  ) async {
+    return await localDataSource.getWorkoutSessionDetail(workoutSessionId);
+  }
+
+  @override
+  Future<WorkoutSessionEntity> updateHistoricalWorkout(
+    WorkoutSessionEntity session,
+  ) async {
+    return await localDataSource.updateHistoricalWorkout(session);
+  }
+
+  @override
+  Future<void> softDeleteWorkoutSession(int workoutSessionId) async {
+    await localDataSource.softDeleteWorkoutSession(workoutSessionId);
+  }
 }

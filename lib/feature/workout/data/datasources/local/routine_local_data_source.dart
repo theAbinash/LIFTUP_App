@@ -88,6 +88,15 @@ abstract class RoutineLocalDataSource {
     int routineId,
     WorkoutSessionEntity session,
   );
+
+  // Workout History (Overview, Details, Edit & Soft Delete)
+  Future<List<({WorkoutSessionEntity session, int exerciseCount})>>
+  getWorkoutHistory(int userId);
+  Future<WorkoutSessionEntity?> getWorkoutSessionDetail(int workoutSessionId);
+  Future<WorkoutSessionEntity> updateHistoricalWorkout(
+    WorkoutSessionEntity session,
+  );
+  Future<void> softDeleteWorkoutSession(int workoutSessionId);
 }
 
 class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
@@ -1488,5 +1497,343 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
         }
       }
     });
+  }
+
+  @override
+  Future<List<({WorkoutSessionEntity session, int exerciseCount})>>
+  getWorkoutHistory(int userId) async {
+    final db = await dbHelper.database;
+    final rows = await db.rawQuery(
+      '''
+      SELECT
+        ws.*,
+        (
+          SELECT COUNT(*)
+          FROM tb_workout_exercise we
+          WHERE we.we_ws_id = ws.ws_id
+            AND we.deleted_at IS NULL
+            AND COALESCE(we.we_is_skipped, 0) = 0
+        ) AS exercise_count
+      FROM tb_workout_session ws
+      WHERE ws.ws_user_id = ?
+        AND ws.ws_status = 1
+        AND ws.deleted_at IS NULL
+      ORDER BY ws.ws_start_time DESC, ws.ws_id DESC
+      ''',
+      [userId],
+    );
+
+    return rows.map((r) {
+      final startTime =
+          DateTime.tryParse(r['ws_start_time'] as String? ?? '') ??
+          DateTime.now();
+      final endTime = r['ws_end_time'] != null
+          ? DateTime.tryParse(r['ws_end_time'] as String)
+          : null;
+      final session = WorkoutSessionEntity(
+        workoutSessionId: r['ws_id'] as int,
+        routineId: (r['ws_rh_id'] as int?) ?? 0,
+        routineName: (r['ws_routine_name'] as String?) ?? 'Workout',
+        userId: (r['ws_user_id'] as int?) ?? userId,
+        startTime: startTime,
+        endTime: endTime,
+        notes: r['ws_notes'] as String?,
+        totalSets: (r['ws_total_sets'] as int?) ?? 0,
+        totalVolume: (r['ws_total_volume'] as num?)?.toDouble() ?? 0.0,
+        durationMs: (r['ws_total_duration'] as num?)?.toInt() ?? 0,
+        isCompleted: true,
+      );
+      return (
+        session: session,
+        exerciseCount: (r['exercise_count'] as int?) ?? 0,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<WorkoutSessionEntity?> getWorkoutSessionDetail(
+    int workoutSessionId,
+  ) async {
+    final db = await dbHelper.database;
+    final sessionRows = await db.query(
+      'tb_workout_session',
+      where: 'ws_id = ? AND deleted_at IS NULL',
+      whereArgs: [workoutSessionId],
+      limit: 1,
+    );
+    if (sessionRows.isEmpty) return null;
+
+    final sRow = sessionRows.first;
+    final exerciseRows = await db.rawQuery(
+      '''
+      SELECT
+        we.*,
+        e.exercise_name,
+        e.exercise_etm_id AS exercise_type_id,
+        e.exercise_image_url,
+        (
+          SELECT GROUP_CONCAT(em.em_muscle_name, ', ')
+          FROM tb_exercise_muscle em
+          WHERE em.em_exercise_id = e.exercise_id AND em.deleted_at IS NULL
+        ) AS muscle_names
+      FROM tb_workout_exercise we
+      LEFT JOIN tb_exercise_mtr e ON e.exercise_id = we.we_exercise_id
+      WHERE we.we_ws_id = ? AND we.deleted_at IS NULL
+      ORDER BY we.we_order ASC, we.we_id ASC
+      ''',
+      [workoutSessionId],
+    );
+
+    final exercises = <RoutineExerciseEntity>[];
+    for (final exRow in exerciseRows) {
+      final weId = exRow['we_id'] as int;
+      final exId = exRow['we_exercise_id'] as int? ?? 0;
+
+      final setRows = await db.query(
+        'tb_workout_set',
+        where: 'wset_we_id = ? AND deleted_at IS NULL',
+        whereArgs: [weId],
+        orderBy: 'wset_set ASC, wset_id ASC',
+      );
+
+      final sets = <RoutineSetEntity>[];
+      for (int j = 0; j < setRows.length; j++) {
+        final sr = setRows[j];
+        sets.add(
+          RoutineSetEntity(
+            workoutSetId: sr['wset_id'] as int?,
+            setId: sr['wset_rs_id'] as int?,
+            setCount: (sr['wset_set'] as int?) ?? (j + 1),
+            setWeight: (sr['wset_actual_weight'] as num?)?.toDouble(),
+            setRepsCount: sr['wset_actual_reps'] as int?,
+            setDuration: (sr['wset_actual_duration'] as num?)?.toInt(),
+            setDistance: sr['wset_actual_distance'] as int?,
+            setType: (sr['wset_set_type'] as String?) ?? 'normal',
+            rpe: (sr['wset_rpe'] as num?)?.toDouble(),
+            isCompleted: (sr['wset_is_completed'] as int? ?? 0) == 1,
+            completedAt: sr['wset_completed_at'] != null
+                ? DateTime.tryParse(sr['wset_completed_at'] as String)
+                : null,
+          ),
+        );
+      }
+
+      final musclesRaw = (exRow['muscle_names'] as String?) ?? '';
+      exercises.add(
+        RoutineExerciseEntity(
+          workoutExerciseId: weId,
+          exerciseId: exId,
+          exerciseName: exRow['exercise_name'] as String?,
+          exerciseImageUrl: exRow['exercise_image_url'] as String?,
+          routineID: sRow['ws_rh_id'] as int?,
+          routineName: sRow['ws_routine_name'] as String?,
+          exerciseSeqNo: exRow['we_order'] as int?,
+          supersetGroup: exRow['we_superset_group'] as int?,
+          isSkipped: (exRow['we_is_skipped'] as int? ?? 0) == 1,
+          exerciseNote: exRow['we_notes'] as String?,
+          exerciseType: (exRow['exercise_type_id'] as int?) ?? 1,
+          exerciseBodyParts: musclesRaw.isEmpty
+              ? const []
+              : musclesRaw.split(', ').where((e) => e.isNotEmpty).toList(),
+          setValueList: sets,
+        ),
+      );
+    }
+
+    final startTime =
+        DateTime.tryParse(sRow['ws_start_time'] as String? ?? '') ??
+        DateTime.now();
+    final endTime = sRow['ws_end_time'] != null
+        ? DateTime.tryParse(sRow['ws_end_time'] as String)
+        : null;
+
+    return WorkoutSessionEntity(
+      workoutSessionId: workoutSessionId,
+      routineId: (sRow['ws_rh_id'] as int?) ?? 0,
+      routineName: (sRow['ws_routine_name'] as String?) ?? 'Workout',
+      userId: (sRow['ws_user_id'] as int?) ?? 0,
+      startTime: startTime,
+      endTime: endTime,
+      notes: sRow['ws_notes'] as String?,
+      totalSets: (sRow['ws_total_sets'] as int?) ?? 0,
+      totalVolume: (sRow['ws_total_volume'] as num?)?.toDouble() ?? 0.0,
+      durationMs: (sRow['ws_total_duration'] as num?)?.toInt() ?? 0,
+      exerciseList: exercises,
+      isCompleted: (sRow['ws_status'] as int? ?? 1) == 1,
+    );
+  }
+
+  @override
+  Future<WorkoutSessionEntity> updateHistoricalWorkout(
+    WorkoutSessionEntity session,
+  ) async {
+    final wsId = session.workoutSessionId;
+    if (wsId == null) {
+      throw ArgumentError('workoutSessionId is required for editing history.');
+    }
+
+    final stats = WorkoutSummaryCalculator.computeStats(session);
+    final updatedSession = session.copyWith(
+      totalSets: stats.totalCompletedSets,
+      totalVolume: stats.totalVolumeKg,
+      isCompleted: true,
+    );
+
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+
+    await db.transaction((txn) async {
+      await txn.update(
+        'tb_workout_session',
+        {
+          'ws_notes': updatedSession.notes,
+          'ws_total_sets': updatedSession.totalSets,
+          'ws_total_volume': updatedSession.totalVolume,
+          'updated_at': now,
+        },
+        where: 'ws_id = ? AND deleted_at IS NULL',
+        whereArgs: [wsId],
+      );
+
+      // Soft-delete exercises that were removed
+      final existingWeRows = await txn.query(
+        'tb_workout_exercise',
+        columns: ['we_id'],
+        where: 'we_ws_id = ? AND deleted_at IS NULL',
+        whereArgs: [wsId],
+      );
+      final keptWeIds = updatedSession.exerciseList
+          .map((e) => e.workoutExerciseId)
+          .whereType<int>()
+          .toSet();
+      for (final row in existingWeRows) {
+        final existingId = row['we_id'] as int;
+        if (!keptWeIds.contains(existingId)) {
+          await txn.update(
+            'tb_workout_set',
+            {'deleted_at': now, 'updated_at': now},
+            where: 'wset_we_id = ? AND deleted_at IS NULL',
+            whereArgs: [existingId],
+          );
+          await txn.update(
+            'tb_workout_exercise',
+            {'deleted_at': now, 'updated_at': now},
+            where: 'we_id = ? AND deleted_at IS NULL',
+            whereArgs: [existingId],
+          );
+        }
+      }
+
+      // Upsert remaining/new exercises and their sets
+      for (int i = 0; i < updatedSession.exerciseList.length; i++) {
+        final ex = updatedSession.exerciseList[i];
+        int weId;
+        if (ex.workoutExerciseId != null) {
+          weId = ex.workoutExerciseId!;
+          await txn.update(
+            'tb_workout_exercise',
+            {
+              'we_order': i + 1,
+              'we_notes': ex.exerciseNote,
+              'we_is_skipped': ex.isSkipped ? 1 : 0,
+              'updated_at': now,
+            },
+            where: 'we_id = ? AND deleted_at IS NULL',
+            whereArgs: [weId],
+          );
+        } else {
+          weId = await txn.insert('tb_workout_exercise', {
+            'sync_id': UuidGenerator.v4(),
+            'we_ws_id': wsId,
+            'we_exercise_id': ex.exerciseId,
+            'we_order': i + 1,
+            'we_notes': ex.exerciseNote,
+            'we_is_skipped': ex.isSkipped ? 1 : 0,
+            'we_superset_group': ex.supersetGroup,
+            'timestamp': now,
+            'created_at': now,
+            'updated_at': now,
+          });
+          ex.workoutExerciseId = weId;
+        }
+
+        // Soft-delete sets removed from this exercise
+        final existingSetRows = await txn.query(
+          'tb_workout_set',
+          columns: ['wset_id'],
+          where: 'wset_we_id = ? AND deleted_at IS NULL',
+          whereArgs: [weId],
+        );
+        final keptSetIds = ex.setValueList
+            .map((s) => s.workoutSetId)
+            .whereType<int>()
+            .toSet();
+        for (final sr in existingSetRows) {
+          final existingSetId = sr['wset_id'] as int;
+          if (!keptSetIds.contains(existingSetId)) {
+            await txn.update(
+              'tb_workout_set',
+              {'deleted_at': now, 'updated_at': now},
+              where: 'wset_id = ? AND deleted_at IS NULL',
+              whereArgs: [existingSetId],
+            );
+          }
+        }
+
+        for (int j = 0; j < ex.setValueList.length; j++) {
+          final s = ex.setValueList[j];
+          final setIdx = j + 1;
+          s.setCount = setIdx;
+          final completedAt = s.isCompleted
+              ? (s.completedAt?.toIso8601String() ?? now)
+              : null;
+          if (s.workoutSetId != null) {
+            await txn.update(
+              'tb_workout_set',
+              {
+                'wset_set': setIdx,
+                'wset_actual_reps': s.setRepsCount,
+                'wset_actual_weight': s.setWeight,
+                'wset_actual_duration': s.setDuration,
+                'wset_actual_distance': s.setDistance,
+                'wset_set_type': s.setType,
+                'wset_rpe': s.rpe,
+                'wset_is_completed': s.isCompleted ? 1 : 0,
+                'wset_completed_at': completedAt,
+                'updated_at': now,
+              },
+              where: 'wset_id = ? AND deleted_at IS NULL',
+              whereArgs: [s.workoutSetId],
+            );
+          } else {
+            final newSetId = await txn.insert('tb_workout_set', {
+              'sync_id': UuidGenerator.v4(),
+              'wset_we_id': weId,
+              'wset_rs_id': (s.setId != null && s.setId! > 0) ? s.setId : null,
+              'wset_set': setIdx,
+              'wset_actual_reps': s.setRepsCount,
+              'wset_actual_weight': s.setWeight,
+              'wset_actual_duration': s.setDuration,
+              'wset_actual_distance': s.setDistance,
+              'wset_set_type': s.setType,
+              'wset_rpe': s.rpe,
+              'wset_is_completed': s.isCompleted ? 1 : 0,
+              'wset_completed_at': completedAt,
+              'timestamp': now,
+              'created_at': now,
+              'updated_at': now,
+            });
+            s.workoutSetId = newSetId;
+          }
+        }
+      }
+    });
+
+    return updatedSession;
+  }
+
+  @override
+  Future<void> softDeleteWorkoutSession(int workoutSessionId) async {
+    await discardActiveWorkoutSession(workoutSessionId);
   }
 }

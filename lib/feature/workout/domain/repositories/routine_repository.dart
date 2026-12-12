@@ -69,4 +69,13 @@ abstract class RoutineRepository {
     int routineId,
     WorkoutSessionEntity session,
   );
+
+  // Workout History (Overview, Details, Edit & Soft Delete)
+  Future<List<({WorkoutSessionEntity session, int exerciseCount})>>
+  getWorkoutHistory();
+  Future<WorkoutSessionEntity?> getWorkoutSessionDetail(int workoutSessionId);
+  Future<WorkoutSessionEntity> updateHistoricalWorkout(
+    WorkoutSessionEntity session,
+  );
+  Future<void> softDeleteWorkoutSession(int workoutSessionId);
 }

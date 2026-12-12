@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:liftup/feature/workout/presentation/bloc/workout_session/workout_session_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/workout_session/workout_session_event.dart';
 import 'package:liftup/feature/workout/presentation/pages/create_routine_page.dart';
@@ -19,6 +20,7 @@ import 'package:liftup/feature/workout/presentation/bloc/routine_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_event.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_state.dart';
 import 'package:liftup/feature/workout/presentation/pages/routine_page.dart';
+import 'package:liftup/feature/workout/presentation/pages/workout_history_page.dart';
 import 'package:liftup/feature/workout/presentation/pages/workout_session_page.dart';
 import 'package:liftup/feature/workout/presentation/widgets/bottom_sheet_helper.dart';
 
@@ -251,6 +253,22 @@ class _WorkoutWidget extends State<WorkoutWidget> {
         centerTitle: true,
         elevation: 0,
         automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            tooltip: 'Workout History',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const WorkoutHistoryPage()),
+              );
+            },
+            icon: HugeIcon(
+              icon: HugeIcons.strokeRoundedCalendar03,
+              size: 20.sp,
+              color: context.colors.onSurface,
+            ),
+          ),
+        ],
       ),
       body: Stack(
         children: [

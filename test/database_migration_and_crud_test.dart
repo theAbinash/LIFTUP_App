@@ -585,5 +585,108 @@ void main() {
 
       await db.close();
     });
+
+    test('Phase 5: Workout history list, detail, non-destructive editing, and soft deletion', () async {
+      final db = await openFreshV2Db();
+      final routineDs = RoutineLocalDataSourceImpl(dbHelper: DBHelper());
+
+      await db.insert('tb_person_mtr', {'person_id': 1, 'person_user_name': 'u1'});
+      await db.insert('tb_exercise_mtr', {
+        'exercise_id': 301,
+        'exercise_name': 'Deadlift',
+        'exercise_etm_id': 1,
+      });
+
+      final rhId = await routineDs.saveRoutineHeader(
+        RoutineModel(
+          routineId: 0,
+          routineName: 'Pull Day',
+          routineCreatedPersonId: 1,
+        ),
+      );
+      await routineDs.updateRoutine(
+        RoutineModel(
+          routineId: rhId,
+          routineName: 'Pull Day',
+          routineCreatedPersonId: 1,
+          workoutList: [
+            RoutineExerciseEntity(
+              exerciseId: 301,
+              exerciseType: 1,
+              setValueList: [
+                RoutineSetEntity(setCount: 1, setWeight: 100, setRepsCount: 5),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      await routineDs.saveUserWorkoutData(
+        WorkoutSessionEntity(
+          workoutSessionId: null,
+          routineId: rhId,
+          routineName: 'Pull Day',
+          userId: 1,
+          startTime: DateTime(2026, 12, 10, 9, 0),
+          endTime: DateTime(2026, 12, 10, 9, 45),
+          durationMs: 2700000,
+          totalSets: 1,
+          totalVolume: 500,
+          isCompleted: true,
+          exerciseList: [
+            RoutineExerciseEntity(
+              exerciseId: 301,
+              exerciseName: 'Deadlift',
+              exerciseType: 1,
+              setValueList: [
+                RoutineSetEntity(
+                  setCount: 1,
+                  setWeight: 100,
+                  setRepsCount: 5,
+                  setType: 'normal',
+                  rpe: 8.0,
+                  isCompleted: true,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      final history = await routineDs.getWorkoutHistory(1);
+      expect(history.length, 1);
+      expect(history.first.exerciseCount, 1);
+      final wsId = history.first.session.workoutSessionId!;
+
+      final detail = await routineDs.getWorkoutSessionDetail(wsId);
+      expect(detail, isNotNull);
+      expect(detail!.exerciseList.first.setValueList.first.rpe, 8.0);
+
+      // Edit historical set weight 100 -> 120 and add a second set 120 x 3
+      detail.exerciseList.first.setValueList.first.setWeight = 120;
+      detail.exerciseList.first.setValueList.add(
+        RoutineSetEntity(
+          setCount: 2,
+          setWeight: 120,
+          setRepsCount: 3,
+          setType: 'normal',
+          isCompleted: true,
+        ),
+      );
+      final updated = await routineDs.updateHistoricalWorkout(detail);
+      expect(updated.totalSets, 2);
+      expect(updated.totalVolume, 120 * 5 + 120 * 3); // 960
+
+      // Verify original routine target (100 kg) was NOT modified!
+      final routineRows = await routineDs.getRoutineDetails(rhId);
+      expect((routineRows.first['set_weight'] as num).toDouble(), 100.0);
+
+      // Soft delete workout session
+      await routineDs.softDeleteWorkoutSession(wsId);
+      expect((await routineDs.getWorkoutHistory(1)).isEmpty, isTrue);
+      expect(await routineDs.getWorkoutSessionDetail(wsId), isNull);
+
+      await db.close();
+    });
   });
 }
