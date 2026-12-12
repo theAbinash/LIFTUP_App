@@ -8,6 +8,7 @@ import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.d
 import 'package:liftup/feature/workout/domain/entities/routine_folder_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/workout_summary_entity.dart';
 
 abstract class RoutineLocalDataSource {
   Future<List<Map<String, dynamic>>> getRoutineList(int userId);
@@ -71,6 +72,22 @@ abstract class RoutineLocalDataSource {
     int? orderIndex,
   });
   Future<void> removeExerciseFromActiveSession(int workoutExerciseId);
+
+  // Finish Summary: PRs, muscles worked, routine target updates
+  Future<List<WorkoutPersonalRecord>> detectPersonalRecords(
+    int userId,
+    WorkoutSessionEntity session,
+  );
+  Future<Map<int, ({List<String> primary, List<String> secondary})>>
+  getExerciseMusclesMap(List<int> exerciseIds);
+  Future<List<RoutineTargetDiffItem>> previewRoutineTargetUpdates(
+    int routineId,
+    WorkoutSessionEntity session,
+  );
+  Future<void> applyRoutineTargetUpdates(
+    int routineId,
+    WorkoutSessionEntity session,
+  );
 }
 
 class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
@@ -1145,6 +1162,331 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
         where: 'we_id = ? AND deleted_at IS NULL',
         whereArgs: [workoutExerciseId],
       );
+    });
+  }
+
+  @override
+  Future<List<WorkoutPersonalRecord>> detectPersonalRecords(
+    int userId,
+    WorkoutSessionEntity session,
+  ) async {
+    final exerciseIds = session.exerciseList
+        .where((e) => !e.isSkipped && e.exerciseId > 0)
+        .map((e) => e.exerciseId)
+        .toSet()
+        .toList();
+    if (exerciseIds.isEmpty) return [];
+
+    final db = await dbHelper.database;
+    final placeholders = List.filled(exerciseIds.length, '?').join(',');
+    final excludeCurrentSql = session.workoutSessionId != null
+        ? 'AND ws.ws_id != ?'
+        : '';
+    final args = <dynamic>[
+      userId,
+      if (session.workoutSessionId != null) session.workoutSessionId,
+      ...exerciseIds,
+    ];
+
+    final histRows = await db.rawQuery(
+      '''
+      SELECT
+        we.we_exercise_id AS exercise_id,
+        wset.wset_actual_weight AS weight,
+        wset.wset_actual_reps AS reps,
+        wset.wset_actual_duration AS duration,
+        wset.wset_actual_distance AS distance
+      FROM tb_workout_set wset
+      INNER JOIN tb_workout_exercise we ON we.we_id = wset.wset_we_id
+      INNER JOIN tb_workout_session ws ON ws.ws_id = we.we_ws_id
+      WHERE ws.ws_user_id = ?
+        AND ws.ws_status = 1
+        AND ws.deleted_at IS NULL
+        AND we.deleted_at IS NULL
+        AND wset.deleted_at IS NULL
+        AND wset.wset_is_completed = 1
+        AND COALESCE(wset.wset_set_type, 'normal') != 'warmup'
+        $excludeCurrentSql
+        AND we.we_exercise_id IN ($placeholders)
+      ''',
+      args,
+    );
+
+    final histMaxWeight = <int, double>{};
+    final histMax1RM = <int, double>{};
+    final histMaxReps = <int, double>{};
+    final histMaxDuration = <int, double>{};
+    final histMaxDistance = <int, double>{};
+
+    for (final row in histRows) {
+      final exId = row['exercise_id'] as int? ?? 0;
+      if (exId <= 0) continue;
+      final w = (row['weight'] as num?)?.toDouble() ?? 0.0;
+      final r = (row['reps'] as num?)?.toInt() ?? 0;
+      final d = (row['duration'] as num?)?.toDouble() ?? 0.0;
+      final dist = (row['distance'] as num?)?.toDouble() ?? 0.0;
+
+      if (w > (histMaxWeight[exId] ?? 0)) histMaxWeight[exId] = w;
+      if (r > (histMaxReps[exId] ?? 0)) histMaxReps[exId] = r.toDouble();
+      final est1rm = WorkoutSummaryCalculator.estimate1RM(w, r);
+      if (est1rm > (histMax1RM[exId] ?? 0)) histMax1RM[exId] = est1rm;
+      if (d > (histMaxDuration[exId] ?? 0)) histMaxDuration[exId] = d;
+      if (dist > (histMaxDistance[exId] ?? 0)) histMaxDistance[exId] = dist;
+    }
+
+    final records = <WorkoutPersonalRecord>[];
+    final seenRecordKeys = <String>{};
+
+    for (final ex in session.exerciseList) {
+      if (ex.isSkipped) continue;
+      final exId = ex.exerciseId;
+      final exName = ex.exerciseName ?? 'Exercise';
+      final workingSets = ex.setValueList
+          .where((s) => s.isCompleted && s.setType != 'warmup')
+          .toList();
+      if (workingSets.isEmpty) continue;
+
+      double bestW = 0;
+      double best1RM = 0;
+      double bestReps = 0;
+      double bestDur = 0;
+      double bestDist = 0;
+
+      for (final s in workingSets) {
+        final w = s.setWeight ?? 0;
+        final r = s.setRepsCount ?? 0;
+        final d = (s.setDuration ?? 0).toDouble();
+        final dist = (s.setDistance ?? 0).toDouble();
+
+        if (w > bestW) bestW = w;
+        if (r > bestReps) bestReps = r.toDouble();
+        final est = WorkoutSummaryCalculator.estimate1RM(w, r);
+        if (est > best1RM) best1RM = est;
+        if (d > bestDur) bestDur = d;
+        if (dist > bestDist) bestDist = dist;
+      }
+
+      void tryAdd(String type, double best, double? prev, String unit) {
+        if (best <= 0) return;
+        if (prev != null && best <= prev) return;
+        final key = '$exId:$type';
+        if (!seenRecordKeys.add(key)) return;
+        records.add(
+          WorkoutPersonalRecord(
+            exerciseId: exId,
+            exerciseName: exName,
+            recordType: type,
+            newValue: best,
+            previousBest: prev,
+            unit: unit,
+          ),
+        );
+      }
+
+      if (bestW > 0) {
+        tryAdd('Heaviest Weight', bestW, histMaxWeight[exId], 'kg');
+        if (best1RM > 0) {
+          tryAdd('Best Est. 1RM', best1RM, histMax1RM[exId], 'kg');
+        }
+      } else if (bestReps > 0) {
+        tryAdd('Max Reps', bestReps, histMaxReps[exId], 'reps');
+      }
+      if (bestDur > 0 && bestW == 0 && bestReps == 0) {
+        tryAdd('Max Duration', bestDur, histMaxDuration[exId], 's');
+      }
+      if (bestDist > 0) {
+        tryAdd('Max Distance', bestDist, histMaxDistance[exId], 'm');
+      }
+    }
+
+    return records;
+  }
+
+  @override
+  Future<Map<int, ({List<String> primary, List<String> secondary})>>
+  getExerciseMusclesMap(List<int> exerciseIds) async {
+    final uniqueIds = exerciseIds.where((id) => id > 0).toSet().toList();
+    if (uniqueIds.isEmpty) return {};
+
+    final db = await dbHelper.database;
+    final placeholders = List.filled(uniqueIds.length, '?').join(',');
+
+    final muscleRows = await db.rawQuery(
+      '''
+      SELECT em_exercise_id, em_muscle_name, em_is_primary
+      FROM tb_exercise_muscle
+      WHERE em_exercise_id IN ($placeholders) AND deleted_at IS NULL
+      ''',
+      uniqueIds,
+    );
+
+    final map = <int, ({List<String> primary, List<String> secondary})>{};
+    for (final row in muscleRows) {
+      final exId = row['em_exercise_id'] as int? ?? 0;
+      final name = (row['em_muscle_name'] as String? ?? '').trim();
+      final isPrimary = (row['em_is_primary'] as int? ?? 1) == 1;
+      if (exId <= 0 || name.isEmpty) continue;
+      map.putIfAbsent(exId, () => (primary: <String>[], secondary: <String>[]));
+      if (isPrimary) {
+        map[exId]!.primary.add(name);
+      } else {
+        map[exId]!.secondary.add(name);
+      }
+    }
+
+    // Fallback to tb_exercise_mtr columns if tb_exercise_muscle had no rows
+    final missingIds = uniqueIds.where((id) => !map.containsKey(id)).toList();
+    if (missingIds.isNotEmpty) {
+      final mPlaceholders = List.filled(missingIds.length, '?').join(',');
+      final exRows = await db.rawQuery(
+        '''
+        SELECT exercise_id, exercise_primary_muscle, exercise_other_muscle
+        FROM tb_exercise_mtr
+        WHERE exercise_id IN ($mPlaceholders) AND deleted_at IS NULL
+        ''',
+        missingIds,
+      );
+      for (final row in exRows) {
+        final exId = row['exercise_id'] as int? ?? 0;
+        final pRaw = (row['exercise_primary_muscle'] as String? ?? '');
+        final sRaw = (row['exercise_other_muscle'] as String? ?? '');
+        final primary = pRaw
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        final secondary = sRaw
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        if (primary.isNotEmpty || secondary.isNotEmpty) {
+          map[exId] = (primary: primary, secondary: secondary);
+        }
+      }
+    }
+
+    return map;
+  }
+
+  @override
+  Future<List<RoutineTargetDiffItem>> previewRoutineTargetUpdates(
+    int routineId,
+    WorkoutSessionEntity session,
+  ) async {
+    if (routineId <= 0) return [];
+    final db = await dbHelper.database;
+
+    final routineRows = await db.rawQuery(
+      '''
+      SELECT rd.rd_exercise_id, rs.rs_set, rs.rs_weight, rs.rs_reps
+      FROM tb_routine_detail rd
+      INNER JOIN tb_routine_set rs ON rs.rs_rd_id = rd.rd_id
+      WHERE rd.rd_rh_id = ? AND rd.deleted_at IS NULL AND rs.deleted_at IS NULL
+      ORDER BY rd.rd_order ASC, rs.rs_set ASC
+      ''',
+      [routineId],
+    );
+
+    final existingTargets = <String, ({double? weight, int? reps})>{};
+    for (final r in routineRows) {
+      final exId = r['rd_exercise_id'] as int? ?? 0;
+      final setIdx = r['rs_set'] as int? ?? 0;
+      existingTargets['$exId:$setIdx'] = (
+        weight: (r['rs_weight'] as num?)?.toDouble(),
+        reps: r['rs_reps'] as int?,
+      );
+    }
+
+    final diffs = <RoutineTargetDiffItem>[];
+    for (final ex in session.exerciseList) {
+      if (ex.isSkipped) continue;
+      final workingSets = ex.setValueList
+          .where((s) => s.isCompleted && s.setType != 'warmup')
+          .toList();
+      for (int i = 0; i < workingSets.length; i++) {
+        final s = workingSets[i];
+        final setIdx = i + 1;
+        final existing = existingTargets['${ex.exerciseId}:$setIdx'];
+        if (existing == null) continue;
+
+        final newW = s.setWeight;
+        final newR = s.setRepsCount;
+        final weightChanged =
+            newW != null && newW > 0 && newW != existing.weight;
+        final repsChanged = newR != null && newR > 0 && newR != existing.reps;
+        if (weightChanged || repsChanged) {
+          diffs.add(
+            RoutineTargetDiffItem(
+              exerciseId: ex.exerciseId,
+              exerciseName: ex.exerciseName ?? 'Exercise',
+              setIndex: setIdx,
+              oldWeight: existing.weight,
+              newWeight: weightChanged ? newW : existing.weight,
+              oldReps: existing.reps,
+              newReps: repsChanged ? newR : existing.reps,
+            ),
+          );
+        }
+      }
+    }
+    return diffs;
+  }
+
+  @override
+  Future<void> applyRoutineTargetUpdates(
+    int routineId,
+    WorkoutSessionEntity session,
+  ) async {
+    if (routineId <= 0) return;
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+
+    await db.transaction((txn) async {
+      final details = await txn.query(
+        'tb_routine_detail',
+        columns: ['rd_id', 'rd_exercise_id'],
+        where: 'rd_rh_id = ? AND deleted_at IS NULL',
+        whereArgs: [routineId],
+      );
+      final rdByExerciseId = <int, int>{};
+      for (final d in details) {
+        final exId = d['rd_exercise_id'] as int?;
+        final rdId = d['rd_id'] as int?;
+        if (exId != null && rdId != null) {
+          rdByExerciseId[exId] = rdId;
+        }
+      }
+
+      for (final ex in session.exerciseList) {
+        if (ex.isSkipped) continue;
+        final rdId = rdByExerciseId[ex.exerciseId];
+        if (rdId == null) continue;
+
+        final workingSets = ex.setValueList
+            .where((s) => s.isCompleted && s.setType != 'warmup')
+            .toList();
+
+        for (int i = 0; i < workingSets.length; i++) {
+          final s = workingSets[i];
+          final setIdx = i + 1;
+          final updateFields = <String, dynamic>{'updated_at': now};
+          if (s.setWeight != null && s.setWeight! > 0) {
+            updateFields['rs_weight'] = s.setWeight;
+          }
+          if (s.setRepsCount != null && s.setRepsCount! > 0) {
+            updateFields['rs_reps'] = s.setRepsCount;
+          }
+          if (updateFields.length > 1) {
+            await txn.update(
+              'tb_routine_set',
+              updateFields,
+              where: 'rs_rd_id = ? AND rs_set = ? AND deleted_at IS NULL',
+              whereArgs: [rdId, setIdx],
+            );
+          }
+        }
+      }
     });
   }
 }

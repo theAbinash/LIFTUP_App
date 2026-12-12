@@ -9,6 +9,7 @@ import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.d
 import 'package:liftup/feature/workout/domain/entities/routine_folder_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/workout_summary_entity.dart';
 import 'package:liftup/feature/workout/domain/repositories/routine_repository.dart';
 
 class RoutineRepositoryImpl implements RoutineRepository {
@@ -383,5 +384,38 @@ class RoutineRepositoryImpl implements RoutineRepository {
   @override
   Future<void> removeExerciseFromActiveSession(int workoutExerciseId) async {
     await localDataSource.removeExerciseFromActiveSession(workoutExerciseId);
+  }
+
+  @override
+  Future<List<WorkoutPersonalRecord>> detectPersonalRecords(
+    WorkoutSessionEntity session,
+  ) async {
+    final userId = await SessionManager.getUserId() ?? 0;
+    return await localDataSource.detectPersonalRecords(userId, session);
+  }
+
+  @override
+  Future<Map<int, ({List<String> primary, List<String> secondary})>>
+  getExerciseMusclesMap(List<int> exerciseIds) async {
+    return await localDataSource.getExerciseMusclesMap(exerciseIds);
+  }
+
+  @override
+  Future<List<RoutineTargetDiffItem>> previewRoutineTargetUpdates(
+    int routineId,
+    WorkoutSessionEntity session,
+  ) async {
+    return await localDataSource.previewRoutineTargetUpdates(
+      routineId,
+      session,
+    );
+  }
+
+  @override
+  Future<void> applyRoutineTargetUpdates(
+    int routineId,
+    WorkoutSessionEntity session,
+  ) async {
+    await localDataSource.applyRoutineTargetUpdates(routineId, session);
   }
 }

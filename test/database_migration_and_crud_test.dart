@@ -13,6 +13,7 @@ import 'package:liftup/feature/workout/data/models/workout_set_model.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/workout_summary_entity.dart';
 import 'package:liftup/feature/workout/presentation/widgets/plate_calculator_sheet.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -445,6 +446,142 @@ void main() {
       final oddRes = PlateCalculatorHelper.calculate(targetKg: 71.0, barKg: 20.0);
       expect(oddRes.isExact, isFalse);
       expect(oddRes.achievedKg, 70.0);
+
+      await db.close();
+    });
+
+    test('Phase 4: Finish summary stats, PR detection excluding warm-ups, muscle distribution, and routine target updates', () async {
+      final db = await openFreshV2Db();
+      final routineDs = RoutineLocalDataSourceImpl(dbHelper: DBHelper());
+
+      await db.insert('tb_person_mtr', {'person_id': 1, 'person_user_name': 'u1'});
+      await db.insert('tb_exercise_mtr', {
+        'exercise_id': 201,
+        'exercise_name': 'Squat',
+        'exercise_etm_id': 1,
+      });
+      await db.insert('tb_exercise_muscle', {
+        'em_exercise_id': 201,
+        'em_muscle_name': 'Quads',
+        'em_is_primary': 1,
+      });
+      await db.insert('tb_exercise_muscle', {
+        'em_exercise_id': 201,
+        'em_muscle_name': 'Glutes',
+        'em_is_primary': 0,
+      });
+
+      final rhId = await routineDs.saveRoutineHeader(
+        RoutineModel(
+          routineId: 0,
+          routineName: 'Leg Day',
+          routineCreatedPersonId: 1,
+        ),
+      );
+      await routineDs.updateRoutine(
+        RoutineModel(
+          routineId: rhId,
+          routineName: 'Leg Day',
+          routineCreatedPersonId: 1,
+          workoutList: [
+            RoutineExerciseEntity(
+              exerciseId: 201,
+              exerciseType: 1,
+              setValueList: [
+                RoutineSetEntity(setCount: 1, setWeight: 80, setRepsCount: 5),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      await routineDs.saveUserWorkoutData(
+        WorkoutSessionEntity(
+          workoutSessionId: null,
+          routineId: rhId,
+          routineName: 'Leg Day',
+          userId: 1,
+          startTime: DateTime.now().subtract(const Duration(days: 3)),
+          endTime: DateTime.now().subtract(const Duration(days: 3)).add(const Duration(minutes: 40)),
+          isCompleted: true,
+          exerciseList: [
+            RoutineExerciseEntity(
+              exerciseId: 201,
+              exerciseName: 'Squat',
+              exerciseType: 1,
+              setValueList: [
+                RoutineSetEntity(
+                  setCount: 1,
+                  setWeight: 90,
+                  setRepsCount: 5,
+                  setType: 'normal',
+                  isCompleted: true,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      final todaySession = WorkoutSessionEntity(
+        workoutSessionId: null,
+        routineId: rhId,
+        routineName: 'Leg Day',
+        userId: 1,
+        startTime: DateTime.now().subtract(const Duration(minutes: 35)),
+        endTime: DateTime.now(),
+        durationMs: 2100000,
+        isCompleted: true,
+        exerciseList: [
+          RoutineExerciseEntity(
+            exerciseId: 201,
+            exerciseName: 'Squat',
+            exerciseType: 1,
+            setValueList: [
+              RoutineSetEntity(
+                setCount: 1,
+                setWeight: 120,
+                setRepsCount: 1,
+                setType: 'warmup',
+                isCompleted: true,
+              ),
+              RoutineSetEntity(
+                setCount: 2,
+                setWeight: 100,
+                setRepsCount: 5,
+                setType: 'normal',
+                isCompleted: true,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final musclesMap = await routineDs.getExerciseMusclesMap([201]);
+      final stats = WorkoutSummaryCalculator.computeStats(
+        todaySession,
+        musclesMap: musclesMap,
+      );
+      expect(stats.totalCompletedSets, 2);
+      expect(stats.totalWorkingSets, 1);
+      expect(stats.totalVolumeKg, 500.0);
+      expect(stats.totalReps, 5);
+      expect(stats.musclesWorked['Quads'], 1.0);
+      expect(stats.musclesWorked['Glutes'], 0.5);
+
+      final prs = await routineDs.detectPersonalRecords(1, todaySession);
+      final weightPr = prs.firstWhere((p) => p.recordType == 'Heaviest Weight');
+      expect(weightPr.newValue, 100.0);
+      expect(weightPr.previousBest, 90.0);
+
+      final diffs = await routineDs.previewRoutineTargetUpdates(rhId, todaySession);
+      expect(diffs.length, 1);
+      expect(diffs.first.oldWeight, 80.0);
+      expect(diffs.first.newWeight, 100.0);
+
+      await routineDs.applyRoutineTargetUpdates(rhId, todaySession);
+      final updatedRoutineRows = await routineDs.getRoutineDetails(rhId);
+      expect((updatedRoutineRows.first['set_weight'] as num).toDouble(), 100.0);
 
       await db.close();
     });

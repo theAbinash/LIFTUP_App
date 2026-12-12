@@ -3,12 +3,15 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:liftup/core/theme/app_insets.dart';
 import 'package:liftup/core/widgets/app_scaffold.dart';
+import 'package:liftup/feature/home/presentation/pages/home_layout_page.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
+import 'package:liftup/feature/workout/domain/repositories/routine_repository.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_event.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_state.dart';
 import 'package:liftup/feature/workout/presentation/pages/workout_completed_page.dart';
 import 'package:liftup/feature/workout/presentation/widgets/customizedButton.dart';
+import 'package:liftup/injection_container.dart' as di;
 
 class WorkoutSavePage extends StatefulWidget {
   final Duration duration;
@@ -31,6 +34,19 @@ class WorkoutSavePage extends StatefulWidget {
 }
 
 class _WorkoutSavePageState extends State<WorkoutSavePage> {
+  late final TextEditingController _noteController;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteController = TextEditingController(text: widget.session.notes ?? '');
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
 
   String formatDuration(Duration d) {
     String twoDigits(int n) => n.toString().padLeft(2, '0');
@@ -38,24 +54,23 @@ class _WorkoutSavePageState extends State<WorkoutSavePage> {
     final seconds = twoDigits(d.inSeconds.remainder(60));
     return "${d.inHours}h $minutes $seconds s";
   }
-  
-  Future<void> _saveWorkout() async {
 
+  Future<void> _saveWorkout() async {
+    final notesText = _noteController.text.trim();
     final completedSession = widget.session.copyWith(
       endTime: DateTime.now(),
       totalSets: widget.completedSets,
       totalVolume: widget.totalVolumeKg,
       durationMs: widget.duration.inMilliseconds,
+      notes: notesText.isEmpty ? null : notesText,
+      isCompleted: true,
     );
 
-    context.read<RoutineBloc>().add(
-      SaveWorkoutData(completedSession),
-    );
+    context.read<RoutineBloc>().add(SaveWorkoutData(completedSession));
   }
 
   @override
   Widget build(BuildContext context) {
-    TextEditingController? _noteController;
     return BlocListener<RoutineBloc, RoutineState>(
       listener: (context, state) {
         if (state is SaveWorkoutSuccess) {
@@ -236,12 +251,23 @@ class _WorkoutSavePageState extends State<WorkoutSavePage> {
                             SizedBox(height: 20.h),
 
                             Customizedbutton(
-                              buttonText: "Discard Workout", 
+                              buttonText: "Discard Workout",
                               textColor: Colors.red,
-                              onPressed: () {
-                                Navigator.pop(context);
-                                Navigator.pop(context);
-                              }
+                              onPressed: () async {
+                                final wsId = widget.session.workoutSessionId;
+                                if (wsId != null) {
+                                  await di.sl<RoutineRepository>()
+                                      .discardActiveWorkoutSession(wsId);
+                                }
+                                if (!context.mounted) return;
+                                Navigator.pushAndRemoveUntil(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const HomeLayoutPage(),
+                                  ),
+                                  (route) => false,
+                                );
+                              },
                             ),
 
                             SizedBox(height: 5.h,),

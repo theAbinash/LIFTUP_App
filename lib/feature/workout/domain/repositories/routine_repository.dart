@@ -4,6 +4,7 @@ import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.d
 import 'package:liftup/feature/workout/domain/entities/routine_folder_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/workout_summary_entity.dart';
 
 abstract class RoutineRepository {
   Future<List<RoutineEntity>> getRoutineList({bool forceRefresh = false});
@@ -53,4 +54,19 @@ abstract class RoutineRepository {
     int? orderIndex,
   });
   Future<void> removeExerciseFromActiveSession(int workoutExerciseId);
+
+  // Finish Summary: PRs, muscles worked, routine target updates
+  Future<List<WorkoutPersonalRecord>> detectPersonalRecords(
+    WorkoutSessionEntity session,
+  );
+  Future<Map<int, ({List<String> primary, List<String> secondary})>>
+  getExerciseMusclesMap(List<int> exerciseIds);
+  Future<List<RoutineTargetDiffItem>> previewRoutineTargetUpdates(
+    int routineId,
+    WorkoutSessionEntity session,
+  );
+  Future<void> applyRoutineTargetUpdates(
+    int routineId,
+    WorkoutSessionEntity session,
+  );
 }
