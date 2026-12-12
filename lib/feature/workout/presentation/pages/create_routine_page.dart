@@ -56,9 +56,11 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
               routineID: w.routineID,
               routineName: w.routineName,
               exerciseSeqNo: w.exerciseSeqNo,
+              supersetGroup: w.supersetGroup,
               exerciseType: w.exerciseType,
               exerciseNote: w.exerciseNote,
               exerciseRestTime: w.exerciseRestTime,
+              restTimerEnabled: w.restTimerEnabled,
               exerciseBodyParts: w.exerciseBodyParts,
               exerciseEquipments: w.exerciseEquipments,
               setValueList: List.of(w.setValueList),
@@ -79,7 +81,90 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
   }
 
   void _removeExercise(int index) {
-    setState(() => selectedWorkouts.removeAt(index));
+    setState(() {
+      final removedGroup = selectedWorkouts[index].supersetGroup;
+      selectedWorkouts.removeAt(index);
+      if (removedGroup != null) {
+        final remaining = selectedWorkouts
+            .where((w) => w.supersetGroup == removedGroup)
+            .toList();
+        if (remaining.length < 2) {
+          for (final w in remaining) {
+            w.supersetGroup = null;
+          }
+        }
+      }
+    });
+    _markChanged();
+  }
+
+  Future<void> _handleSupersetAction(int index) async {
+    final current = selectedWorkouts[index];
+    if (current.supersetGroup != null) {
+      final group = current.supersetGroup!;
+      setState(() {
+        current.supersetGroup = null;
+        final remaining = selectedWorkouts
+            .where((w) => w.supersetGroup == group)
+            .toList();
+        if (remaining.length < 2) {
+          for (final w in remaining) {
+            w.supersetGroup = null;
+          }
+        }
+      });
+      _markChanged();
+      return;
+    }
+
+    if (selectedWorkouts.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Add at least 2 exercises to create a superset.'),
+        ),
+      );
+      return;
+    }
+
+    final partnerIndex = await showModalBottomSheet<int>(
+      context: context,
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'Select Partner Exercise for Superset',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+              ),
+              ...List.generate(selectedWorkouts.length, (i) {
+                if (i == index) return const SizedBox.shrink();
+                final candidate = selectedWorkouts[i];
+                return ListTile(
+                  title: Text(candidate.exerciseName ?? 'Exercise ${i + 1}'),
+                  onTap: () => Navigator.pop(sheetCtx, i),
+                );
+              }),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (partnerIndex != null && mounted) {
+      final maxGroup = selectedWorkouts
+          .map((w) => w.supersetGroup ?? 0)
+          .fold<int>(0, (a, b) => a > b ? a : b);
+      final newGroup = maxGroup + 1;
+      setState(() {
+        current.supersetGroup = newGroup;
+        selectedWorkouts[partnerIndex].supersetGroup = newGroup;
+      });
+      _markChanged();
+    }
   }
 
   Future<void> _handleCancel() async {
@@ -152,6 +237,9 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
                               routineName: routineTitle,
                               routineCreatedPersonId: 1,
                               routineScope: Constants.exerciseScopePublic,
+                              folderId: widget.existingRoutine?.folderId,
+                              routineOrder:
+                                  widget.existingRoutine?.routineOrder ?? 0,
                               routineCreatedDate:
                                   widget.existingRoutine?.routineCreatedDate ??
                                   DateTime.now(),
@@ -247,101 +335,150 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
                         itemCount: selectedWorkouts.length,
                         itemBuilder: (context, index) {
                           final workout = selectedWorkouts[index];
-                          return ExerciseCard(
-                            exercise: workout,
-                            onExpand: () {},
-                            trailing: ExercisePopupMenu(
-                              onRemove: () => _removeExercise(index),
-
-                              onReplace: () async {
-                                final result = await Navigator.push(
-                                  context,
-                                  PageRouteBuilder(
-                                    pageBuilder: (_, __, ___) => ExercisePage(
-                                      isReplaceMode: true,
-                                      excludeExerciseId: workout.exerciseId,
+                          final isSuperset = workout.supersetGroup != null;
+                          return Container(
+                            decoration: isSuperset
+                                ? BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: context.colors.primary,
+                                        width: 3.5,
+                                      ),
                                     ),
-                                    transitionDuration: Duration.zero,
-                                    reverseTransitionDuration: Duration.zero,
-                                  ),
-                                );
-
-                                if (result != null &&
-                                    result is ExerciseEntity) {
-                                  setState(() {
-                                    selectedWorkouts[index] =
-                                        RoutineExerciseEntity(
-                                          exerciseId: result.exerciseId,
-                                          exerciseName: result.exerciseName,
-                                          exerciseImageUrl:
-                                              result.exerciseImageUrl,
-                                          exerciseType: result.exerciseType,
-                                          exerciseNote: workout.exerciseNote,
-                                          setValueList: workout.setValueList,
-                                        );
-                                  });
-                                  _markChanged();
-                                }
-                              },
-                              onReorder: () async {
-                                final result =
-                                    await Navigator.push<
-                                      List<RoutineExerciseEntity>
-                                    >(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => ReorderExercisesPage(
-                                          exercises: selectedWorkouts,
+                                  )
+                                : null,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (isSuperset)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      left: 10.w,
+                                      top: 6.h,
+                                    ),
+                                    child: Container(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 8.w,
+                                        vertical: 2.h,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: context.colors.primary
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(
+                                          6.r,
                                         ),
                                       ),
-                                    );
-
-                                if (result != null) {
-                                  setState(() => selectedWorkouts = result);
-                                  _markChanged();
-                                }
-                              },
-                              onAddToSuperset: () {
-                                // TODO: superset grouping
-                              },
-                            ),
-                            child: EditableExerciseBody(
-                              exercise: workout,
-                              onNotesChanged: (value) {
-                                workout.exerciseNote = value;
-                                _markChanged();
-                              },
-
-                              onRestTimerChanged: (enabled, seconds) {
-                                setState(() {
-                                  workout.restTimerEnabled = enabled;
-                                  workout.exerciseRestTime = seconds;
-                                });
-                                _markChanged();
-                              },
-
-                              onAddSet: () {
-                                setState(() {
-                                  workout.setValueList.add(
-                                    RoutineSetEntity(
-                                      setCount: workout.setValueList.length + 1,
-                                      setWeight: 0,
-                                      setRepsCount: 0,
+                                      child: Text(
+                                        'Superset ${workout.supersetGroup}',
+                                        style: TextStyle(
+                                          fontSize: 10.sp,
+                                          fontWeight: FontWeight.w600,
+                                          color: context.colors.primary,
+                                        ),
+                                      ),
                                     ),
-                                  );
-                                });
-                                _markChanged();
-                              },
+                                  ),
+                                ExerciseCard(
+                                  exercise: workout,
+                                  onExpand: () {},
+                                  trailing: ExercisePopupMenu(
+                                    onRemove: () => _removeExercise(index),
+                                    onReplace: () async {
+                                      final result = await Navigator.push(
+                                        context,
+                                        PageRouteBuilder(
+                                          pageBuilder: (_, __, ___) =>
+                                              ExercisePage(
+                                                isReplaceMode: true,
+                                                excludeExerciseId:
+                                                    workout.exerciseId,
+                                              ),
+                                          transitionDuration: Duration.zero,
+                                          reverseTransitionDuration:
+                                              Duration.zero,
+                                        ),
+                                      );
 
-                              /* onDeleteSet: (setIndex) {
-                        setState(() {
-                          workout.setValueList.removeAt(setIndex);
-                            for (int i = 0; i < workout.setValueList.length; i++) {
-                              workout.setValueList[i].setCount = i + 1;
-                            }
-                          });
-                          _markChanged();
-                        }, */
+                                      if (result != null &&
+                                          result is ExerciseEntity) {
+                                        setState(() {
+                                          selectedWorkouts[index] =
+                                              RoutineExerciseEntity(
+                                                exerciseId: result.exerciseId,
+                                                exerciseName:
+                                                    result.exerciseName,
+                                                exerciseImageUrl:
+                                                    result.exerciseImageUrl,
+                                                exerciseType:
+                                                    result.exerciseType,
+                                                supersetGroup:
+                                                    workout.supersetGroup,
+                                                exerciseNote:
+                                                    workout.exerciseNote,
+                                                exerciseRestTime:
+                                                    workout.exerciseRestTime,
+                                                restTimerEnabled:
+                                                    workout.restTimerEnabled,
+                                                setValueList:
+                                                    workout.setValueList,
+                                              );
+                                        });
+                                        _markChanged();
+                                      }
+                                    },
+                                    onReorder: () async {
+                                      final result =
+                                          await Navigator.push<
+                                            List<RoutineExerciseEntity>
+                                          >(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  ReorderExercisesPage(
+                                                    exercises: selectedWorkouts,
+                                                  ),
+                                            ),
+                                          );
+
+                                      if (result != null) {
+                                        setState(
+                                          () => selectedWorkouts = result,
+                                        );
+                                        _markChanged();
+                                      }
+                                    },
+                                    onAddToSuperset: () =>
+                                        _handleSupersetAction(index),
+                                  ),
+                                  child: EditableExerciseBody(
+                                    exercise: workout,
+                                    onNotesChanged: (value) {
+                                      workout.exerciseNote = value;
+                                      _markChanged();
+                                    },
+                                    onRestTimerChanged: (enabled, seconds) {
+                                      setState(() {
+                                        workout.restTimerEnabled = enabled;
+                                        workout.exerciseRestTime = seconds;
+                                      });
+                                      _markChanged();
+                                    },
+                                    onAddSet: () {
+                                      setState(() {
+                                        workout.setValueList.add(
+                                          RoutineSetEntity(
+                                            setCount:
+                                                workout.setValueList.length + 1,
+                                            setWeight: 0,
+                                            setRepsCount: 0,
+                                          ),
+                                        );
+                                      });
+                                      _markChanged();
+                                    },
+                                  ),
+                                ),
+                              ],
                             ),
                           );
                         },

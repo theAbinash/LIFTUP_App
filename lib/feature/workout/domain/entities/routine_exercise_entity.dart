@@ -13,6 +13,7 @@ class RoutineExerciseEntity {
   bool restTimerEnabled;
 
   final int? exerciseSeqNo;
+  int? supersetGroup;
   final int exerciseType;
   final List<String> exerciseBodyParts;
   final List<String> exerciseEquipments;
@@ -25,6 +26,7 @@ class RoutineExerciseEntity {
     this.routineID,
     this.routineName,
     this.exerciseSeqNo,
+    this.supersetGroup,
     required this.exerciseType,
     this.setValueList = const [],
     this.workoutId,

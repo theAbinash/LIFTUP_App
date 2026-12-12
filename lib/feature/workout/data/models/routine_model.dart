@@ -1,35 +1,25 @@
 import 'package:liftup/feature/workout/domain/entities/routine_entity.dart';
-import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
 
 class RoutineModel extends RoutineEntity {
-
-  final int routineId;
-  final String routineName;
-  final int? routineCreatedPersonId;
-  final String? createdPersonName;
-  final int? routineScope;
-  final DateTime? routineCreatedDate;
-  final List<RoutineExerciseEntity>? workoutList;
-
-  RoutineModel({
-    required this.routineId,
-    required this.routineName,
-    this.routineCreatedPersonId,
-    this.createdPersonName,
-    this.routineScope,
-    this.routineCreatedDate,
-    this.workoutList,
-  }) : super(
-    routineId: routineId, routineCreatedDate: routineCreatedDate,
-    routineCreatedPersonId: routineCreatedPersonId, workoutList: workoutList,
-    routineName: routineName, routineScope: routineScope,
-  );
+  const RoutineModel({
+    required super.routineId,
+    required super.routineName,
+    super.routineCreatedPersonId,
+    super.createdPersonName,
+    super.routineScope,
+    super.folderId,
+    super.routineOrder = 0,
+    super.routineCreatedDate,
+    super.workoutList,
+  });
 
   Map<String, dynamic> toMap() {
-    final map = {
+    final map = <String, dynamic>{
       'rh_name': routineName,
       'rh_created_person_id': routineCreatedPersonId,
       'rh_scope': routineScope,
+      'rh_folder_id': folderId,
+      'rh_order': routineOrder,
       'rh_create_date': routineCreatedDate?.toIso8601String(),
     };
 
@@ -38,7 +28,6 @@ class RoutineModel extends RoutineEntity {
     }
 
     return map;
-
   }
 
   factory RoutineModel.fromMap(Map<String, dynamic> map) {
@@ -47,11 +36,13 @@ class RoutineModel extends RoutineEntity {
       routineName: map['rh_name'] ?? '',
       routineCreatedPersonId: map['rh_created_person_id'] ?? 0,
       routineScope: map['rh_scope'] ?? 0,
-      routineCreatedDate: map['rh_create_date'] != null && map['rh_create_date'] != ''
-        ? DateTime.parse(map['rh_create_date'])
-        : null,
-      workoutList: []
-      );
+      folderId: map['rh_folder_id'] as int?,
+      routineOrder: (map['rh_order'] as int?) ?? 0,
+      routineCreatedDate:
+          map['rh_create_date'] != null && map['rh_create_date'] != ''
+          ? DateTime.parse(map['rh_create_date'])
+          : null,
+      workoutList: const [],
+    );
   }
-
 }

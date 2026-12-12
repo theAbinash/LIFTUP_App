@@ -49,7 +49,7 @@ class _ReorderExercisesPageState extends State<ReorderExercisesPage> {
                 final exercise = _items[index];
 
                 return Padding(
-                  key: ValueKey(exercise.hashCode),
+                  key: ValueKey(exercise.workoutId ?? identityHashCode(exercise)),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   child: Row(
                     children: [

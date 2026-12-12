@@ -3,7 +3,9 @@ import 'package:liftup/core/database/db_helper.dart';
 import 'package:liftup/core/database/user_health_local_data_source.dart';
 import 'package:liftup/core/utils/uuid_generator.dart';
 import 'package:liftup/core/utils/weight_converter.dart';
+import 'package:liftup/feature/workout/data/datasources/local/exercise_local_data_source.dart';
 import 'package:liftup/feature/workout/data/datasources/local/routine_local_data_source.dart';
+import 'package:liftup/feature/workout/domain/usecases/filter_exercise_usecase.dart';
 import 'package:liftup/feature/workout/data/models/routine_exercise_model.dart';
 import 'package:liftup/feature/workout/data/models/routine_model.dart';
 import 'package:liftup/feature/workout/data/models/routine_set_model.dart';
@@ -220,6 +222,90 @@ void main() {
       final settings = await healthDs.getUserSettings(1);
       expect(settings?['us_weight_unit'], 'lbs');
       expect(settings?['us_theme_mode'], 'dark');
+
+      await db.close();
+    });
+
+    test('Phase 2: Custom exercises, filters, supersets, reordering, and folders', () async {
+      final db = await openFreshV2Db();
+      final exDs = ExerciseLocalDataSourceImpl(dbHelper: DBHelper());
+      final routineDs = RoutineLocalDataSourceImpl(dbHelper: DBHelper());
+
+      await db.insert('tb_person_mtr', {'person_id': 1, 'person_user_name': 'u1'});
+
+      final custom = await exDs.createCustomExercise(
+        name: 'Custom Landmine Press',
+        equipments: ['Barbell'],
+        primaryMuscles: ['Shoulders'],
+        secondaryMuscles: ['Triceps'],
+        trackingType: 2,
+        instructions: 'Press at 45 degrees',
+      );
+      expect(custom.isCustom, isTrue);
+      expect(custom.exerciseInstructions, 'Press at 45 degrees');
+
+      final custom2 = await exDs.createCustomExercise(
+        name: 'Plank Hold',
+        equipments: ['Body Weight'],
+        primaryMuscles: ['Core'],
+        trackingType: 4,
+      );
+
+      final allEx = await exDs.getExerciseList();
+      expect(allEx.length, 2);
+
+      // Filter by name, muscle, equipment, and tracking type
+      final filter = FilterExerciseUsecase();
+      final filtered = filter(
+        allEx,
+        searchQuery: 'landmine',
+        equipments: ['Barbell'],
+        muscles: ['Shoulders'],
+        trackingTypes: [2],
+      );
+      expect(filtered.length, 1);
+      expect(filtered.first.exerciseId, custom.exerciseId);
+
+      // Create folder, routine with superset & order, and verify persistence
+      final folder = await routineDs.createFolder(1, 'PPL Split');
+      final rhId = await routineDs.saveRoutineHeader(
+        RoutineModel(
+          routineId: 0,
+          routineName: 'Push Day',
+          routineCreatedPersonId: 1,
+          folderId: folder.folderId,
+        ),
+      );
+      await routineDs.updateRoutine(
+        RoutineModel(
+          routineId: rhId,
+          routineName: 'Push Day',
+          routineCreatedPersonId: 1,
+          folderId: folder.folderId,
+          workoutList: [
+            RoutineExerciseEntity(
+              exerciseId: custom.exerciseId,
+              exerciseType: custom.exerciseType,
+              supersetGroup: 1,
+              setValueList: [RoutineSetEntity(setCount: 1, setWeight: 40, setRepsCount: 10)],
+            ),
+            RoutineExerciseEntity(
+              exerciseId: custom2.exerciseId,
+              exerciseType: custom2.exerciseType,
+              supersetGroup: 1,
+              setValueList: [RoutineSetEntity(setCount: 1, setDuration: 60)],
+            ),
+          ],
+        ),
+      );
+
+      final rows = await routineDs.getRoutineDetails(rhId);
+      expect(rows.length, 2);
+      expect(rows[0]['routine_folder_id'], folder.folderId);
+      expect(rows[0]['exercise_seq_no'], 1);
+      expect(rows[0]['superset_group'], 1);
+      expect(rows[1]['exercise_seq_no'], 2);
+      expect(rows[1]['superset_group'], 1);
 
       await db.close();
     });

@@ -5,6 +5,7 @@ import 'package:liftup/feature/workout/data/models/routine_exercise_model.dart';
 import 'package:liftup/feature/workout/data/models/routine_set_model.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_folder_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
 import 'package:liftup/feature/workout/domain/repositories/routine_repository.dart';
@@ -43,6 +44,8 @@ class RoutineRepositoryImpl implements RoutineRepository {
         routineName: row['routine_name'] ?? '',
         routineCreatedPersonId: row['routine_created_person_id'],
         routineScope: row['routine_scope'],
+        folderId: row['routine_folder_id'] as int?,
+        routineOrder: (row['routine_order'] as int?) ?? 0,
         routineCreatedDate: row['routine_create_date'] != null && row['routine_create_date'] != ''
             ? DateTime.tryParse(row['routine_create_date'])
             : null,
@@ -60,6 +63,8 @@ class RoutineRepositoryImpl implements RoutineRepository {
         exerciseRestTime: row['exercise_rest_time'],
         restTimerEnabled: (row['exercise_rest_timer_on'] ?? 0) == 1,
         exerciseType: row['exercise_type_id'] ?? 0,
+        exerciseSeqNo: row['exercise_seq_no'] as int?,
+        supersetGroup: row['superset_group'] as int?,
         routineID: routineId,
         setValueList: [],
       );
@@ -112,6 +117,8 @@ class RoutineRepositoryImpl implements RoutineRepository {
           routineCreatedPersonId: row['routine_created_person_id'],
           createdPersonName: row['created_person_name'],
           routineScope: row['routine_scope'],
+          folderId: row['routine_folder_id'] as int?,
+          routineOrder: (row['routine_order'] as int?) ?? 0,
           routineCreatedDate: row['routine_create_date'] != null && row['routine_create_date'] != ''
               ? DateTime.tryParse(row['routine_create_date'])
               : null,
@@ -126,6 +133,8 @@ class RoutineRepositoryImpl implements RoutineRepository {
           exerciseName: row['exercise_name'],
           exerciseNote: row['exercise_note'],
           exerciseType: row['exercise_type_id'] ?? 0,
+          exerciseSeqNo: row['exercise_seq_no'] as int?,
+          supersetGroup: row['superset_group'] as int?,
           exerciseRestTime: row['exercise_rest_time'],
           restTimerEnabled: (row['exercise_rest_timer_on'] ?? 0) == 1,
           routineID: routineId,
@@ -161,32 +170,38 @@ class RoutineRepositoryImpl implements RoutineRepository {
   @override
   Future<void> saveRoutine(RoutineEntity routine) async {
     final routineModel = RoutineModel(
-      routineId: routine.routineId, 
+      routineId: routine.routineId,
       routineName: routine.routineName,
       routineCreatedPersonId: routine.routineCreatedPersonId,
       routineScope: routine.routineScope,
+      folderId: routine.folderId,
+      routineOrder: routine.routineOrder,
       routineCreatedDate: routine.routineCreatedDate,
-      );
+    );
 
     // 1. Save routine header
     final routineId = await localDataSource.saveRoutineHeader(routineModel);
 
-     // 2. Save each workout
-    for (final workout in routine.workoutList ?? []) {
+    // 2. Save each workout preserving sequence & superset
+    final workouts = routine.workoutList ?? [];
+    for (int i = 0; i < workouts.length; i++) {
+      final workout = workouts[i];
       final workoutModel = RoutineExerciseModel(
-          exerciseId: workout.exerciseId, 
-          routineID: routineId,
-          exerciseRestTime: workout.exerciseRestTime,
-          exerciseNote: workout.exerciseNote,
-          setValueList: workout.setValueList,
-          exerciseType: workout.exerciseType,
-          restTimerEnabled: workout.restTimerEnabled,
-        );
+        exerciseId: workout.exerciseId,
+        routineID: routineId,
+        exerciseSeqNo: i + 1,
+        supersetGroup: workout.supersetGroup,
+        exerciseRestTime: workout.exerciseRestTime,
+        exerciseNote: workout.exerciseNote,
+        setValueList: workout.setValueList,
+        exerciseType: workout.exerciseType,
+        restTimerEnabled: workout.restTimerEnabled,
+      );
 
     final workoutId = await localDataSource.saveRoutineDetail(workoutModel);
 
-    // 3. Save sets for this workout
-    for(final setValues in workout.setValueList ?? []) {
+      // 3. Save sets for this workout
+      for (final setValues in workout.setValueList) {
       final setModel = RoutineSetModel(
         setRoutineDetailId: workoutId,
         setCount: setValues.setCount,
@@ -214,26 +229,69 @@ class RoutineRepositoryImpl implements RoutineRepository {
 
   @override
   Future<void> updateRoutine(RoutineEntity routine) async {
+    final workouts = routine.workoutList ?? [];
     final routineModel = RoutineModel(
       routineId: routine.routineId,
       routineName: routine.routineName,
       routineCreatedPersonId: routine.routineCreatedPersonId,
       routineScope: routine.routineScope,
+      folderId: routine.folderId,
+      routineOrder: routine.routineOrder,
       routineCreatedDate: routine.routineCreatedDate,
-      workoutList: (routine.workoutList ?? [])
-          .map((w) => RoutineExerciseModel(
-                exerciseId: w.exerciseId,
-                routineID: routine.routineId,
-                exerciseRestTime: w.exerciseRestTime,
-                exerciseNote: w.exerciseNote,
-                setValueList: w.setValueList,
-                exerciseType: w.exerciseType,
-                restTimerEnabled: w.restTimerEnabled,
-              ))
-          .toList(),
+      workoutList: List.generate(workouts.length, (i) {
+        final w = workouts[i];
+        return RoutineExerciseModel(
+          exerciseId: w.exerciseId,
+          routineID: routine.routineId,
+          exerciseSeqNo: i + 1,
+          supersetGroup: w.supersetGroup,
+          exerciseRestTime: w.exerciseRestTime,
+          exerciseNote: w.exerciseNote,
+          setValueList: w.setValueList,
+          exerciseType: w.exerciseType,
+          restTimerEnabled: w.restTimerEnabled,
+        );
+      }),
     );
 
     await localDataSource.updateRoutine(routineModel);
+  }
+
+  @override
+  Future<void> softDeleteRoutine(int routineId) async {
+    await localDataSource.softDeleteRoutine(routineId);
+  }
+
+  @override
+  Future<List<RoutineFolderEntity>> getFolders() async {
+    final userId = await SessionManager.getUserId() ?? 0;
+    return await localDataSource.getFolders(userId);
+  }
+
+  @override
+  Future<RoutineFolderEntity> createFolder(String name) async {
+    final userId = await SessionManager.getUserId() ?? 0;
+    return await localDataSource.createFolder(userId, name);
+  }
+
+  @override
+  Future<void> renameFolder(int folderId, String newName) async {
+    await localDataSource.renameFolder(folderId, newName);
+  }
+
+  @override
+  Future<void> deleteFolder(int folderId) async {
+    await localDataSource.deleteFolder(folderId);
+  }
+
+  @override
+  Future<void> assignRoutineToFolder(int routineId, int? folderId) async {
+    await localDataSource.assignRoutineToFolder(routineId, folderId);
+  }
+
+  @override
+  Future<void> reorderRoutines(List<int> routineIds) async {
+    await localDataSource.reorderRoutines(routineIds);
   }
 
 

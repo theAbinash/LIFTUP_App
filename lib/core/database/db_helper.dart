@@ -68,6 +68,8 @@ class DBHelper {
         exercise_primary_muscle TEXT,
         exercise_other_muscle TEXT,
         exercise_measurement_flag INTEGER,
+        exercise_instructions TEXT,
+        exercise_is_custom INTEGER NOT NULL DEFAULT 0,
         timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -107,12 +109,27 @@ class DBHelper {
     ''');
 
     await db.execute('''
+      CREATE TABLE tb_routine_folder (
+        rf_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sync_id TEXT,
+        rf_name TEXT NOT NULL,
+        rf_user_id INTEGER NOT NULL,
+        rf_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        deleted_at TEXT
+      )
+    ''');
+
+    await db.execute('''
       CREATE TABLE tb_routine_header (
         rh_id INTEGER PRIMARY KEY AUTOINCREMENT,
         sync_id TEXT,
         rh_name TEXT,
         rh_created_person_id INTEGER,
         rh_scope INTEGER,
+        rh_folder_id INTEGER REFERENCES tb_routine_folder(rf_id) ON DELETE SET NULL,
+        rh_order INTEGER NOT NULL DEFAULT 0,
         rh_create_date DATETIME,
         timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -128,6 +145,8 @@ class DBHelper {
         rd_rh_id INTEGER REFERENCES tb_routine_header(rh_id),
         rd_exercise_id INTEGER REFERENCES tb_exercise_mtr(exercise_id),
         rd_exercise_type_id INTEGER DEFAULT 0,
+        rd_order INTEGER NOT NULL DEFAULT 0,
+        rd_superset_group INTEGER,
         rd_rest_timer INTEGER,
         rd_rest_timer_on INTEGER DEFAULT 0,
         rd_notes TEXT,
@@ -304,6 +323,8 @@ class DBHelper {
         rh.rh_name AS routine_name,
         rh.rh_created_person_id AS routine_created_person_id,
         rh.rh_scope AS routine_scope,
+        rh.rh_folder_id AS routine_folder_id,
+        rh.rh_order AS routine_order,
         rh.rh_create_date AS routine_create_date,
 
         rd.rd_id AS workout_id,
@@ -311,6 +332,8 @@ class DBHelper {
         rd.rd_exercise_id AS exercise_id,
         em.exercise_name AS exercise_name,
         em.exercise_etm_id AS exercise_type_id,
+        rd.rd_order AS exercise_seq_no,
+        rd.rd_superset_group AS superset_group,
         rd.rd_notes AS exercise_note,
         rd.rd_rest_timer AS exercise_rest_time,
         rd.rd_rest_timer_on AS exercise_rest_timer_on,
@@ -362,7 +385,7 @@ class DBHelper {
         AND wset.wset_rs_id = rs.rs_id
         AND wset.deleted_at IS NULL
       WHERE rh.deleted_at IS NULL
-      ORDER BY rh.rh_id, rd.rd_id, rs.rs_id;
+      ORDER BY rh.rh_order, rh.rh_id, rd.rd_order, rd.rd_id, rs.rs_id;
     ''');
   }
 
@@ -398,12 +421,20 @@ class DBHelper {
       'CREATE INDEX IF NOT EXISTS idx_body_measurement_user_date ON tb_body_measurement(bm_user_id, bm_recorded_at);',
     );
 
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_routine_folder_user ON tb_routine_folder(rf_user_id, rf_order);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_routine_header_folder ON tb_routine_header(rh_folder_id, rh_order);',
+    );
+
     // Sync UUID unique indexes
     for (final table in const [
       'tb_person_mtr',
       'tb_exercise_mtr',
       'tb_exercise_type_mtr',
       'tb_exercise_muscle',
+      'tb_routine_folder',
       'tb_routine_header',
       'tb_routine_detail',
       'tb_routine_set',

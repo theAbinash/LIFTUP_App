@@ -5,9 +5,14 @@ import 'package:liftup/feature/workout/presentation/bloc/workout_session/workout
 import 'package:liftup/feature/workout/presentation/bloc/workout_session/workout_session_event.dart';
 import 'package:liftup/feature/workout/presentation/pages/create_routine_page.dart';
 import 'package:liftup/core/session/session_manager.dart';
+import 'package:liftup/core/theme/theme_extensions.dart';
 import 'package:liftup/core/widgets/app_scaffold.dart';
 import 'package:liftup/feature/workout/domain/entities/bottom_sheet_menu.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_folder_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
+import 'package:liftup/feature/workout/domain/repositories/routine_repository.dart';
+import 'package:liftup/injection_container.dart' as di;
 import 'package:liftup/feature/workout/presentation/bloc/routine_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_event.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_state.dart';
@@ -28,15 +33,148 @@ class _WorkoutWidget extends State<WorkoutWidget> {
 
   int userId = 0;
   WorkoutSessionEntity? _pausedSession;
+  List<RoutineFolderEntity> _folders = [];
+  final Set<int> _collapsedFolders = {};
 
   @override
-  void initState(){
+  void initState() {
     super.initState();
     _loadUserId();
+    _loadFolders();
     _pausedSession = widget.pausedSession;
-    context.read<RoutineBloc>().add(LoadRoutine(
-      
-    ));
+    context.read<RoutineBloc>().add(LoadRoutine());
+  }
+
+  Future<void> _loadFolders() async {
+    final folders = await di.sl<RoutineRepository>().getFolders();
+    if (!mounted) return;
+    setState(() => _folders = folders);
+  }
+
+  Future<void> _createOrRenameFolder({RoutineFolderEntity? existing}) async {
+    final ctrl = TextEditingController(text: existing?.name ?? '');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(existing == null ? 'New Folder' : 'Rename Folder'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'e.g., PPL Split'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    final name = ctrl.text.trim();
+    ctrl.dispose();
+    if (confirmed == true && name.isNotEmpty) {
+      final repo = di.sl<RoutineRepository>();
+      if (existing == null) {
+        await repo.createFolder(name);
+      } else {
+        await repo.renameFolder(existing.folderId, name);
+      }
+      await _loadFolders();
+    }
+  }
+
+  Future<void> _pickFolderForRoutine(RoutineEntity routine) async {
+    final picked = await showModalBottomSheet<int?>(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Move Routine to Folder',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_off_outlined),
+              title: const Text('No Folder'),
+              onTap: () => Navigator.pop(sheetCtx, -1),
+            ),
+            ..._folders.map(
+              (f) => ListTile(
+                leading: const Icon(Icons.folder_outlined),
+                title: Text(f.name),
+                onTap: () => Navigator.pop(sheetCtx, f.folderId),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && mounted) {
+      await di.sl<RoutineRepository>().assignRoutineToFolder(
+        routine.routineId,
+        picked == -1 ? null : picked,
+      );
+      if (mounted) {
+        context.read<RoutineBloc>().add(LoadRoutine());
+      }
+    }
+  }
+
+  Future<void> _reorderRoutinesDialog(List<RoutineEntity> routines) async {
+    final items = List<RoutineEntity>.of(routines);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Reorder Routines'),
+          content: SizedBox(
+            width: double.maxFinite,
+            height: 300.h,
+            child: ReorderableListView.builder(
+              itemCount: items.length,
+              onReorder: (oldIndex, newIndex) {
+                setDialogState(() {
+                  if (newIndex > oldIndex) newIndex -= 1;
+                  final item = items.removeAt(oldIndex);
+                  items.insert(newIndex, item);
+                });
+              },
+              itemBuilder: (_, idx) => ListTile(
+                key: ValueKey(items[idx].routineId),
+                title: Text(items[idx].routineName),
+                trailing: const Icon(Icons.drag_handle),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, true),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true && mounted) {
+      await di.sl<RoutineRepository>().reorderRoutines(
+        items.map((r) => r.routineId).toList(),
+      );
+      if (mounted) {
+        context.read<RoutineBloc>().add(LoadRoutine());
+      }
+    }
   }
 
   Future<void> _loadUserId() async {
@@ -183,14 +321,143 @@ class _WorkoutWidget extends State<WorkoutWidget> {
                     SizedBox(height: 20.h),
 
                     // My Routines section
-                    Text(
-                      "My Routines (${state.routineList.length})",
-                      style: TextStyle(
-                        fontSize: 15.sp,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          "My Routines (${state.routineList.length})",
+                          style: TextStyle(
+                            fontSize: 15.sp,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (state.routineList.length > 1)
+                              TextButton.icon(
+                                onPressed: () =>
+                                    _reorderRoutinesDialog(state.routineList),
+                                icon: const Icon(Icons.swap_vert, size: 18),
+                                label: const Text('Reorder'),
+                              ),
+                            TextButton.icon(
+                              onPressed: () => _createOrRenameFolder(),
+                              icon: const Icon(
+                                Icons.create_new_folder_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Folder'),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                     SizedBox(height: 10.h),
+
+                    ..._folders.map((folder) {
+                      final folderRoutines = state.routineList
+                          .where((r) => r.folderId == folder.folderId)
+                          .toList();
+                      final isCollapsed = _collapsedFolders.contains(
+                        folder.folderId,
+                      );
+                      return Container(
+                        margin: EdgeInsets.only(bottom: 12.h),
+                        padding: EdgeInsets.all(12.w),
+                        decoration: BoxDecoration(
+                          color: context.app.card,
+                          borderRadius: BorderRadius.circular(12.r),
+                          border: Border.all(color: context.app.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                GestureDetector(
+                                  onTap: () {
+                                    setState(() {
+                                      if (isCollapsed) {
+                                        _collapsedFolders.remove(
+                                          folder.folderId,
+                                        );
+                                      } else {
+                                        _collapsedFolders.add(folder.folderId);
+                                      }
+                                    });
+                                  },
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        isCollapsed
+                                            ? Icons.folder_outlined
+                                            : Icons.folder_open_outlined,
+                                        color: context.colors.primary,
+                                        size: 20,
+                                      ),
+                                      SizedBox(width: 8.w),
+                                      Text(
+                                        '${folder.name} (${folderRoutines.length})',
+                                        style: TextStyle(
+                                          fontSize: 14.sp,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Spacer(),
+                                PopupMenuButton<String>(
+                                  onSelected: (val) async {
+                                    if (val == 'rename') {
+                                      await _createOrRenameFolder(
+                                        existing: folder,
+                                      );
+                                    } else if (val == 'delete') {
+                                      await di.sl<RoutineRepository>()
+                                          .deleteFolder(folder.folderId);
+                                      await _loadFolders();
+                                      if (!mounted) return;
+                                      this.context.read<RoutineBloc>().add(
+                                        LoadRoutine(),
+                                      );
+                                    }
+                                  },
+                                  itemBuilder: (_) => const [
+                                    PopupMenuItem(
+                                      value: 'rename',
+                                      child: Text('Rename Folder'),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'delete',
+                                      child: Text('Delete Folder'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            if (!isCollapsed && folderRoutines.isEmpty)
+                              Padding(
+                                padding: EdgeInsets.only(top: 6.h),
+                                child: Text(
+                                  'No routines in this folder yet.',
+                                  style: TextStyle(
+                                    fontSize: 12.sp,
+                                    color: context.app.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            if (!isCollapsed && folderRoutines.isNotEmpty) ...[
+                              SizedBox(height: 8.h),
+                              ...folderRoutines.map(
+                                (r) => _buildRoutineCard(context, r),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    }),
 
                     if(state.routineList.isEmpty) 
                     GestureDetector(
@@ -220,183 +487,26 @@ class _WorkoutWidget extends State<WorkoutWidget> {
                             ),
                         )   
                       ),
-                    ) else 
-                      ListView.builder(
-                        physics: const NeverScrollableScrollPhysics(),
-                        shrinkWrap: true,
-                        itemCount: state.routineList.length,
-                        itemBuilder: (context, index) {
-                          final routine = state.routineList[index];
-                          return GestureDetector(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => RoutinePage(routineId: routine.routineId),
-                                ),
-                              );
-                            },
-                            child: Container(
-                            margin: EdgeInsets.only(bottom: 12.h),
-                            decoration: BoxDecoration(
-                              color: const Color.fromARGB(255, 24, 23, 23),
-                              borderRadius: BorderRadius.circular(12.r),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black12,
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Padding(
-                              padding: EdgeInsets.all(16.w),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    crossAxisAlignment: CrossAxisAlignment.center,
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          routine.routineName,
-                                          style: TextStyle(
-                                            fontSize: 15.sp,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                        ),
-
-                                      Transform.translate(
-                                        offset: const Offset(0, -2),
-                                        child: IconButton(
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(),
-                                        icon: const Icon(
-                                          Icons.more_horiz, color: 
-                                          Colors.white,
-                                          size: 20,
-                                          ),
-                                        onPressed: () {
-                                          showCustomBottomSheet(context, routine.routineName, [
-                                            BottomSheetMenu(
-                                              icon: Icons.ios_share_outlined,
-                                              label: "Share Routine",
-                                              onTap: () {
-                                                
-                                              },
-                                            ),
-
-                                          BottomSheetMenu(
-                                            icon: Icons.copy,
-                                            label: "Duplicate Routine",
-                                            onTap: () {
-                                              
-                                            },
-                                          ),
-
-                                          BottomSheetMenu(
-                                            icon: Icons.edit_outlined,
-                                            label: "Edit Routine",
-                                            onTap: () {
-                                              // open edit page
-                                            },
-                                          ),
-
-                                          BottomSheetMenu(
-                                            icon: Icons.delete,
-                                            label: "Delete Routine",
-                                            color: Colors.red,
-                                            onTap: () {
-                                              
-                                            },
-                                          ),
-
-                                          ]);
-                                        },
-                                      ),
-                                      ),
-                                    ],
-                                  ),
-                                  
-                                  SizedBox(height: 4),
-
-                                  Text(
-                                    routine.workoutList
-                                            ?.map((e) => e.exerciseName)
-                                            .take(3)
-                                            .join(", ") ??
-                                        "No exercises",
-                                    style: TextStyle(
-                                      fontSize: 13.sp,
-                                      color: Colors.white
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-
-                                  SizedBox(height: 10.h),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: ElevatedButton(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.blue,
-                                        foregroundColor: Colors.white,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(8.r),
-                                        ),
-                                      ),
-                                      onPressed: () async {
-                                        final session = WorkoutSessionEntity(
-                                          workoutSessionId: DateTime.now().millisecondsSinceEpoch,
-                                          routineName: routine.routineName,
-                                          startTime: DateTime.now(),
-                                          exerciseList: routine.workoutList ?? [], 
-                                          routineId: routine.routineId, 
-                                          userId: 1,
-                                        );
-
-                                        final returnedSession = await Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => BlocProvider(
-                                              create: (_) => WorkoutSessionBloc()
-                                                ..add(const WorkoutStarted()),
-                                              child: WorkoutSessionPage(
-                                                session: session,
-                                              ),
-                                              )
-                                             //WorkoutSessionPage(session: session),
-                                          ),
-                                        );
-
-                                        if(returnedSession != null && mounted) {
-                                          final paused = returnedSession as WorkoutSessionEntity;
-                                          if(!paused.isCompleted) {
-                                            setState(() =>
-                                              _pausedSession = paused
-                                            );
-                                          }
-                                        } 
-                                      },
-                                      child: const Text(
-                                        "Start Routine",
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.normal
-                                        ),
-                                      ),
-                                    ),
-                                  )
-                                ],
-                              ),
-                              ),
-                          )
+                    ) else
+                      Builder(
+                        builder: (context) {
+                          final folderIds = _folders
+                              .map((f) => f.folderId)
+                              .toSet();
+                          final uncategorized = state.routineList
+                              .where(
+                                (r) =>
+                                    r.folderId == null ||
+                                    !folderIds.contains(r.folderId),
+                              )
+                              .toList();
+                          return Column(
+                            children: uncategorized
+                                .map((r) => _buildRoutineCard(context, r))
+                                .toList(),
                           );
-                        }
-                        ),
+                        },
+                      ),
 
                       SizedBox(height: 100.h),
                   ],
@@ -497,6 +607,165 @@ class _WorkoutWidget extends State<WorkoutWidget> {
       ],
       )
       
+    );
+  }
+
+  Widget _buildRoutineCard(BuildContext context, RoutineEntity routine) {
+    return GestureDetector(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => RoutinePage(routineId: routine.routineId),
+          ),
+        );
+      },
+      child: Container(
+        margin: EdgeInsets.only(bottom: 12.h),
+        decoration: BoxDecoration(
+          color: const Color.fromARGB(255, 24, 23, 23),
+          borderRadius: BorderRadius.circular(12.r),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black12,
+              blurRadius: 6,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: EdgeInsets.all(16.w),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      routine.routineName,
+                      style: TextStyle(
+                        fontSize: 15.sp,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Transform.translate(
+                    offset: const Offset(0, -2),
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      icon: const Icon(
+                        Icons.more_horiz,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                      onPressed: () {
+                        showCustomBottomSheet(context, routine.routineName, [
+                          BottomSheetMenu(
+                            icon: Icons.drive_file_move_outlined,
+                            label: "Move to Folder",
+                            onTap: () => _pickFolderForRoutine(routine),
+                          ),
+                          BottomSheetMenu(
+                            icon: Icons.edit_outlined,
+                            label: "Edit Routine",
+                            onTap: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => CreateRoutinePage(
+                                    existingRoutine: routine,
+                                  ),
+                                ),
+                              );
+                              if (!mounted) return;
+                              this.context.read<RoutineBloc>().add(
+                                LoadRoutine(),
+                              );
+                            },
+                          ),
+                          BottomSheetMenu(
+                            icon: Icons.delete,
+                            label: "Delete Routine",
+                            color: Colors.red,
+                            onTap: () async {
+                              await di.sl<RoutineRepository>()
+                                  .softDeleteRoutine(routine.routineId);
+                              if (!mounted) return;
+                              this.context.read<RoutineBloc>().add(
+                                LoadRoutine(),
+                              );
+                            },
+                          ),
+                        ]);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                routine.workoutList
+                        ?.map((e) => e.exerciseName)
+                        .take(3)
+                        .join(", ") ??
+                    "No exercises",
+                style: TextStyle(fontSize: 13.sp, color: Colors.white),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              SizedBox(height: 10.h),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.blue,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8.r),
+                    ),
+                  ),
+                  onPressed: () async {
+                    final session = WorkoutSessionEntity(
+                      workoutSessionId: DateTime.now().millisecondsSinceEpoch,
+                      routineName: routine.routineName,
+                      startTime: DateTime.now(),
+                      exerciseList: routine.workoutList ?? [],
+                      routineId: routine.routineId,
+                      userId: userId == 0 ? 1 : userId,
+                    );
+
+                    final returnedSession = await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => BlocProvider(
+                          create: (_) =>
+                              WorkoutSessionBloc()..add(const WorkoutStarted()),
+                          child: WorkoutSessionPage(session: session),
+                        ),
+                      ),
+                    );
+
+                    if (returnedSession != null && mounted) {
+                      final paused = returnedSession as WorkoutSessionEntity;
+                      if (!paused.isCompleted) {
+                        setState(() => _pausedSession = paused);
+                      }
+                    }
+                  },
+                  child: const Text(
+                    "Start Routine",
+                    style: TextStyle(fontWeight: FontWeight.normal),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

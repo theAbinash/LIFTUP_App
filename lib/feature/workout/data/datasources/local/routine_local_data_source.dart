@@ -4,6 +4,7 @@ import 'package:liftup/feature/workout/data/models/routine_exercise_model.dart';
 import 'package:liftup/feature/workout/data/models/routine_model.dart';
 import 'package:liftup/feature/workout/data/models/routine_set_model.dart';
 import 'package:liftup/feature/workout/data/models/workout_set_model.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_folder_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
 
 abstract class RoutineLocalDataSource {
@@ -16,6 +17,14 @@ abstract class RoutineLocalDataSource {
   Future<void> saveUserWorkoutData(WorkoutSessionEntity session);
   Future<void> updateRoutine(RoutineModel routine);
   Future<void> softDeleteRoutine(int routineId);
+
+  // Routine folders & ordering
+  Future<List<RoutineFolderEntity>> getFolders(int userId);
+  Future<RoutineFolderEntity> createFolder(int userId, String name);
+  Future<void> renameFolder(int folderId, String newName);
+  Future<void> deleteFolder(int folderId);
+  Future<void> assignRoutineToFolder(int routineId, int? folderId);
+  Future<void> reorderRoutines(List<int> routineIds);
 
   // Individual WorkoutSet record CRUD
   Future<int> insertWorkoutSet(WorkoutSetModel set);
@@ -51,7 +60,7 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
       '''
       SELECT * FROM vw_routine_full
       WHERE user_id = ?
-      ORDER BY routine_id, workout_id, set_id;
+      ORDER BY routine_order, routine_id, exercise_seq_no, workout_id, set_id;
     ''',
       [userId],
     );
@@ -213,11 +222,15 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
         );
       }
 
-      // 3. Re-insert current exercises + sets fresh
-      for (final workout in routine.workoutList ?? []) {
+      // 3. Re-insert current exercises + sets fresh preserving order & superset
+      final workouts = routine.workoutList ?? [];
+      for (int i = 0; i < workouts.length; i++) {
+        final workout = workouts[i];
         final workoutModel = RoutineExerciseModel(
           exerciseId: workout.exerciseId,
           routineID: routine.routineId,
+          exerciseSeqNo: i + 1,
+          supersetGroup: workout.supersetGroup,
           exerciseRestTime: workout.exerciseRestTime,
           exerciseNote: workout.exerciseNote,
           setValueList: workout.setValueList,
@@ -286,6 +299,112 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
         where: 'rh_id = ? AND deleted_at IS NULL',
         whereArgs: [routineId],
       );
+    });
+  }
+
+  @override
+  Future<List<RoutineFolderEntity>> getFolders(int userId) async {
+    final db = await dbHelper.database;
+    final rows = await db.query(
+      'tb_routine_folder',
+      where: 'rf_user_id = ? AND deleted_at IS NULL',
+      whereArgs: [userId],
+      orderBy: 'rf_order ASC, rf_id ASC',
+    );
+    return rows
+        .map(
+          (r) => RoutineFolderEntity(
+            folderId: r['rf_id'] as int,
+            name: (r['rf_name'] as String?) ?? '',
+            userId: (r['rf_user_id'] as int?) ?? userId,
+            order: (r['rf_order'] as int?) ?? 0,
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<RoutineFolderEntity> createFolder(int userId, String name) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    final maxOrderRow = await db.rawQuery(
+      'SELECT COALESCE(MAX(rf_order), 0) AS max_order FROM tb_routine_folder WHERE rf_user_id = ? AND deleted_at IS NULL',
+      [userId],
+    );
+    final nextOrder = ((maxOrderRow.first['max_order'] as int?) ?? 0) + 1;
+    final id = await db.insert('tb_routine_folder', {
+      'sync_id': UuidGenerator.v4(),
+      'rf_name': name.trim(),
+      'rf_user_id': userId,
+      'rf_order': nextOrder,
+      'created_at': now,
+      'updated_at': now,
+    });
+    return RoutineFolderEntity(
+      folderId: id,
+      name: name.trim(),
+      userId: userId,
+      order: nextOrder,
+    );
+  }
+
+  @override
+  Future<void> renameFolder(int folderId, String newName) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    await db.update(
+      'tb_routine_folder',
+      {'rf_name': newName.trim(), 'updated_at': now},
+      where: 'rf_id = ? AND deleted_at IS NULL',
+      whereArgs: [folderId],
+    );
+  }
+
+  @override
+  Future<void> deleteFolder(int folderId) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.update(
+        'tb_routine_header',
+        {'rh_folder_id': null, 'updated_at': now},
+        where: 'rh_folder_id = ? AND deleted_at IS NULL',
+        whereArgs: [folderId],
+      );
+      await txn.update(
+        'tb_routine_folder',
+        {'deleted_at': now, 'updated_at': now},
+        where: 'rf_id = ? AND deleted_at IS NULL',
+        whereArgs: [folderId],
+      );
+    });
+  }
+
+  @override
+  Future<void> assignRoutineToFolder(int routineId, int? folderId) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    await db.update(
+      'tb_routine_header',
+      {'rh_folder_id': folderId, 'updated_at': now},
+      where: 'rh_id = ? AND deleted_at IS NULL',
+      whereArgs: [routineId],
+    );
+  }
+
+  @override
+  Future<void> reorderRoutines(List<int> routineIds) async {
+    final db = await dbHelper.database;
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      for (int i = 0; i < routineIds.length; i++) {
+        await txn.update(
+          'tb_routine_header',
+          {'rh_order': i + 1, 'updated_at': now},
+          where: 'rh_id = ? AND deleted_at IS NULL',
+          whereArgs: [routineIds[i]],
+        );
+      }
     });
   }
 

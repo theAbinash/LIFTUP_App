@@ -6,6 +6,8 @@ class RoutineEntity {
   final int? routineCreatedPersonId;
   final String? createdPersonName;
   final int? routineScope;
+  final int? folderId;
+  final int routineOrder;
   final DateTime? routineCreatedDate;
   final List<RoutineExerciseEntity>? workoutList;
 
@@ -15,6 +17,8 @@ class RoutineEntity {
     this.routineCreatedPersonId,
     this.createdPersonName,
     this.routineScope,
+    this.folderId,
+    this.routineOrder = 0,
     this.routineCreatedDate,
     this.workoutList,
   });
