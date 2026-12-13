@@ -31,7 +31,9 @@ abstract class RoutineLocalDataSource {
 
   // Individual WorkoutSet record CRUD
   Future<int> insertWorkoutSet(WorkoutSetModel set);
-  Future<List<WorkoutSetModel>> getWorkoutSetsForExercise(int workoutExerciseId);
+  Future<List<WorkoutSetModel>> getWorkoutSetsForExercise(
+    int workoutExerciseId,
+  );
   Future<int> updateWorkoutSet(WorkoutSetModel set);
   Future<int> completeWorkoutSet(
     int workoutSetId, {
@@ -120,10 +122,10 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
     return await db.rawQuery(
       '''
       SELECT * FROM vw_routine_full
-      WHERE user_id = ?
+      WHERE (routine_created_person_id = ? OR ? = 0)
       ORDER BY routine_order, routine_id, exercise_seq_no, workout_id, set_id;
     ''',
-      [userId],
+      [userId, userId],
     );
   }
 
@@ -186,7 +188,8 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
           'tb_workout_session',
           {
             'ws_routine_name': session.routineName,
-            'ws_end_time': (session.endTime ?? DateTime.now()).toIso8601String(),
+            'ws_end_time': (session.endTime ?? DateTime.now())
+                .toIso8601String(),
             'ws_status': session.isCompleted ? 1 : 0,
             'ws_total_volume': session.totalVolume,
             'ws_total_sets': session.totalSets,
@@ -280,7 +283,9 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
             final newSetId = await txn.insert('tb_workout_set', {
               'sync_id': UuidGenerator.v4(),
               'wset_we_id': weId,
-              'wset_rs_id': (set.setId != null && set.setId! > 0) ? set.setId : null,
+              'wset_rs_id': (set.setId != null && set.setId! > 0)
+                  ? set.setId
+                  : null,
               'wset_set': setIndex,
               'wset_actual_reps': set.setRepsCount,
               'wset_actual_weight': set.setWeight,
@@ -675,7 +680,9 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
           final wsetId = await txn.insert('tb_workout_set', {
             'sync_id': UuidGenerator.v4(),
             'wset_we_id': weId,
-            'wset_rs_id': (set.setId != null && set.setId! > 0) ? set.setId : null,
+            'wset_rs_id': (set.setId != null && set.setId! > 0)
+                ? set.setId
+                : null,
             'wset_set': set.setCount > 0 ? set.setCount : (j + 1),
             'wset_actual_reps': set.setRepsCount,
             'wset_actual_weight': set.setWeight,
@@ -754,7 +761,7 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
     if (routineId != null && routineId > 0) {
       final rdRows = await db.query(
         'tb_routine_detail',
-        columns: ['rd_exercise_id', 'rd_rest_time', 'rd_is_rest_timer_on'],
+        columns: ['rd_exercise_id', 'rd_rest_timer', 'rd_rest_timer_on'],
         where: 'rd_rh_id = ? AND deleted_at IS NULL',
         whereArgs: [routineId],
       );
@@ -826,8 +833,8 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
           supersetGroup: exRow['we_superset_group'] as int?,
           isSkipped: (exRow['we_is_skipped'] as int? ?? 0) == 1,
           exerciseNote: exRow['we_notes'] as String?,
-          exerciseRestTime: (rdInfo?['rd_rest_time'] as int?) ?? 90,
-          restTimerEnabled: (rdInfo?['rd_is_rest_timer_on'] as int? ?? 1) == 1,
+          exerciseRestTime: (rdInfo?['rd_rest_timer'] as int?) ?? 90,
+          restTimerEnabled: (rdInfo?['rd_rest_timer_on'] as int? ?? 1) == 1,
           exerciseType: (exRow['exercise_type_id'] as int?) ?? 1,
           exerciseBodyParts: musclesRaw.isEmpty
               ? const []
@@ -1047,7 +1054,9 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
         final wsetId = await txn.insert('tb_workout_set', {
           'sync_id': UuidGenerator.v4(),
           'wset_we_id': weId,
-          'wset_rs_id': (set.setId != null && set.setId! > 0) ? set.setId : null,
+          'wset_rs_id': (set.setId != null && set.setId! > 0)
+              ? set.setId
+              : null,
           'wset_set': set.setCount > 0 ? set.setCount : (j + 1),
           'wset_actual_reps': set.setRepsCount,
           'wset_actual_weight': set.setWeight,
@@ -1111,7 +1120,9 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
         final wsetId = await txn.insert('tb_workout_set', {
           'sync_id': UuidGenerator.v4(),
           'wset_we_id': weId,
-          'wset_rs_id': (set.setId != null && set.setId! > 0) ? set.setId : null,
+          'wset_rs_id': (set.setId != null && set.setId! > 0)
+              ? set.setId
+              : null,
           'wset_set': set.setCount > 0 ? set.setCount : (j + 1),
           'wset_actual_reps': set.setRepsCount,
           'wset_actual_weight': set.setWeight,
@@ -1197,8 +1208,7 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
       ...exerciseIds,
     ];
 
-    final histRows = await db.rawQuery(
-      '''
+    final histRows = await db.rawQuery('''
       SELECT
         we.we_exercise_id AS exercise_id,
         wset.wset_actual_weight AS weight,
@@ -1217,9 +1227,7 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
         AND COALESCE(wset.wset_set_type, 'normal') != 'warmup'
         $excludeCurrentSql
         AND we.we_exercise_id IN ($placeholders)
-      ''',
-      args,
-    );
+      ''', args);
 
     final histMaxWeight = <int, double>{};
     final histMax1RM = <int, double>{};
@@ -1320,14 +1328,11 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
     final db = await dbHelper.database;
     final placeholders = List.filled(uniqueIds.length, '?').join(',');
 
-    final muscleRows = await db.rawQuery(
-      '''
+    final muscleRows = await db.rawQuery('''
       SELECT em_exercise_id, em_muscle_name, em_is_primary
       FROM tb_exercise_muscle
       WHERE em_exercise_id IN ($placeholders) AND deleted_at IS NULL
-      ''',
-      uniqueIds,
-    );
+      ''', uniqueIds);
 
     final map = <int, ({List<String> primary, List<String> secondary})>{};
     for (final row in muscleRows) {
@@ -1347,14 +1352,11 @@ class RoutineLocalDataSourceImpl implements RoutineLocalDataSource {
     final missingIds = uniqueIds.where((id) => !map.containsKey(id)).toList();
     if (missingIds.isNotEmpty) {
       final mPlaceholders = List.filled(missingIds.length, '?').join(',');
-      final exRows = await db.rawQuery(
-        '''
+      final exRows = await db.rawQuery('''
         SELECT exercise_id, exercise_primary_muscle, exercise_other_muscle
         FROM tb_exercise_mtr
         WHERE exercise_id IN ($mPlaceholders) AND deleted_at IS NULL
-        ''',
-        missingIds,
-      );
+        ''', missingIds);
       for (final row in exRows) {
         final exId = row['exercise_id'] as int? ?? 0;
         final pRaw = (row['exercise_primary_muscle'] as String? ?? '');

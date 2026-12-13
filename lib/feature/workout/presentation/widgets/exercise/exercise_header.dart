@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:liftup/core/theme/theme_extensions.dart';
 import 'package:liftup/feature/workout/presentation/widgets/exercise/exercise_info.dart';
 
 class ExerciseHeader extends StatelessWidget {
   final String title;
   final String imageUrl;
-
   final List<String> bodyParts;
   final List<String> equipments;
-
   final VoidCallback onToggleExpand;
   final Widget? trailing;
 
@@ -19,49 +19,48 @@ class ExerciseHeader extends StatelessWidget {
     required this.bodyParts,
     required this.equipments,
     required this.onToggleExpand,
-    this.trailing
+    this.trailing,
   });
 
- @override
+  @override
   Widget build(BuildContext context) {
+    final hasImage = imageUrl.trim().isNotEmpty;
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onToggleExpand,
-        borderRadius: BorderRadius.circular(16.r),
         child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 16.w,
-            vertical: 14.h,
-          ),
+          padding: EdgeInsets.fromLTRB(16.w, 14.h, 10.w, 14.h),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              
-              /// Exercise Image
-              ClipOval(
-                child: Image.network(
-                  imageUrl,
-                  width: 44.w,
-                  height: 44.w,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) {
-                    return Container(
-                      width: 44.w,
-                      height: 44.w,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Theme.of(context).dividerColor,
-                      ),
-                      child: const Icon(Icons.fitness_center, size: 20),
-                    );
-                  },
+              // Exercise Thumbnail (clean rounded-square Apple Fitness style)
+              Container(
+                width: 46.w,
+                height: 46.w,
+                decoration: BoxDecoration(
+                  color: context.colors.primary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12.r),
+                  border: Border.all(
+                    color: context.app.border.withValues(alpha: 0.6),
+                    width: 0.8,
+                  ),
                 ),
+                clipBehavior: Clip.antiAlias,
+                child: hasImage
+                    ? Image.network(
+                        imageUrl,
+                        width: 46.w,
+                        height: 46.w,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => _FallbackThumb(),
+                      )
+                    : _FallbackThumb(),
               ),
+              SizedBox(width: 12.w),
 
-              SizedBox(width: 14.w),
-
-              /// Exercise Info
+              // Exercise Name + Muscle/Equipment metadata
               Expanded(
                 child: ExerciseInfo(
                   title: title,
@@ -70,12 +69,26 @@ class ExerciseHeader extends StatelessWidget {
                 ),
               ),
 
-              /// Trailing Widget (Popup Menu by default)
-              //trailing ?? const ExercisePopupMenu(),
-
+              if (trailing != null) ...[
+                SizedBox(width: 4.w),
+                trailing!,
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _FallbackThumb extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: HugeIcon(
+        icon: HugeIcons.strokeRoundedDumbbell01,
+        size: 20.sp,
+        color: context.colors.primary,
       ),
     );
   }

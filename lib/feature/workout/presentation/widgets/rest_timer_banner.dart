@@ -91,6 +91,8 @@ class RestTimerController extends ChangeNotifier with WidgetsBindingObserver {
     _endEpochMs = DateTime.now().millisecondsSinceEpoch + (seconds * 1000);
     _persist();
     _startTicker();
+    SystemSound.play(SystemSoundType.click);
+    HapticFeedback.selectionClick();
     notifyListeners();
   }
 
@@ -175,6 +177,7 @@ class RestTimerController extends ChangeNotifier with WidgetsBindingObserver {
     _remainingSeconds = 0;
     _endEpochMs = null;
     _clearPersisted();
+    SystemSound.play(SystemSoundType.alert);
     HapticFeedback.heavyImpact();
     notifyListeners();
   }

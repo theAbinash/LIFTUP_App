@@ -233,7 +233,7 @@ class _WorkoutCompletedPageState extends State<WorkoutCompletedPage> {
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: 10.h,
             crossAxisSpacing: 10.w,
-            childAspectRatio: 2.15,
+            childAspectRatio: 1.9,
             children: [
               _StatTile(
                 label: 'Duration',
@@ -540,8 +540,9 @@ class _StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AppCard(
-      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -549,15 +550,19 @@ class _StatTile extends StatelessWidget {
             children: [
               HugeIcon(icon: icon, size: 15.sp, color: context.colors.primary),
               SizedBox(width: 6.w),
-              Text(
-                label,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: context.app.textSecondary,
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: context.app.textSecondary,
+                  ),
                 ),
               ),
             ],
           ),
-          SizedBox(height: 4.h),
+          SizedBox(height: 2.h),
           Text(
             value,
             maxLines: 1,

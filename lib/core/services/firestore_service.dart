@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:liftup/core/utils/logger.dart';
@@ -55,41 +57,40 @@ class FirestoreService {
   final FirebaseFirestore _db;
 
   FirestoreService({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+    : _db = firestore ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> get _usersRef =>
       _db.collection('users');
 
-  Future<void> upsertUser(User firebaseUser, {String? overrideDisplayName}) async {
+  Future<void> upsertUser(
+    User firebaseUser, {
+    String? overrideDisplayName,
+  }) async {
     try {
       final docRef = _usersRef.doc(firebaseUser.uid);
-      final snapshot = await docRef.get();
       final now = DateTime.now();
-
+      final createdAt = firebaseUser.metadata.creationTime ?? now;
       final displayName = overrideDisplayName ?? firebaseUser.displayName;
 
-      if (!snapshot.exists) {
-        final newUser = FirestoreUser(
-          uid: firebaseUser.uid,
-          email: firebaseUser.email,
-          displayName: displayName,
-          phoneNumber: firebaseUser.phoneNumber,
-          photoUrl: firebaseUser.photoURL,
-          createdAt: now,
-          updatedAt: now,
-        );
-        await docRef.set(newUser.toFirestore());
-      } else {
-        await docRef.update({
-          if (firebaseUser.email != null) 'email': firebaseUser.email,
-          if (displayName != null && displayName.isNotEmpty)
-            'displayName': displayName,
-          if (firebaseUser.phoneNumber != null)
-            'phoneNumber': firebaseUser.phoneNumber,
-          if (firebaseUser.photoURL != null) 'photoUrl': firebaseUser.photoURL,
-          'updatedAt': Timestamp.fromDate(now),
-        });
-      }
+      final payload = <String, dynamic>{
+        'uid': firebaseUser.uid,
+        if (firebaseUser.email != null) 'email': firebaseUser.email,
+        if (displayName != null && displayName.isNotEmpty)
+          'displayName': displayName,
+        if (firebaseUser.phoneNumber != null)
+          'phoneNumber': firebaseUser.phoneNumber,
+        if (firebaseUser.photoURL != null) 'photoUrl': firebaseUser.photoURL,
+        'createdAt': Timestamp.fromDate(createdAt),
+        'updatedAt': Timestamp.fromDate(now),
+      };
+
+      // Fire-and-forget so Firestore queues the write locally and syncs when
+      // online without blocking auth or throwing a TimeoutException.
+      unawaited(
+        docRef.set(payload, SetOptions(merge: true)).catchError((Object e) {
+          AppLogger.error('Firestore upsertUser failed: $e');
+        }),
+      );
     } catch (e) {
       AppLogger.error('Firestore upsertUser failed: $e');
     }
@@ -101,8 +102,16 @@ class FirestoreService {
       if (!doc.exists) return null;
       return FirestoreUser.fromFirestore(doc);
     } catch (e) {
-      AppLogger.error('Firestore getUser failed: $e');
-      return null;
+      try {
+        final cached = await _usersRef
+            .doc(uid)
+            .get(const GetOptions(source: Source.cache));
+        if (!cached.exists) return null;
+        return FirestoreUser.fromFirestore(cached);
+      } catch (_) {
+        AppLogger.error('Firestore getUser failed: $e');
+        return null;
+      }
     }
   }
 

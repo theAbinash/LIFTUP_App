@@ -15,22 +15,31 @@ class ExerciseTableRow extends StatelessWidget {
     this.isEven = false,
   });
 
+  Alignment _alignmentFor(ExerciseColumnType type) {
+    switch (type) {
+      case ExerciseColumnType.previous:
+        return Alignment.centerLeft;
+      default:
+        return Alignment.center;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
       color: isEven ? Colors.transparent : Colors.grey.withValues(alpha: 0.06),
-      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 2.h),
+      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 5.h),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           for (int i = 0; i < layout.columns.length; i++) ...[
             ExerciseColumn(
               width: layout.columns[i].width,
               flex: layout.columns[i].flex,
-              alignment: Alignment.centerLeft,
+              alignment: _alignmentFor(layout.columns[i].type),
               child: builder(layout.columns[i].type),
             ),
-            if (i != layout.columns.length - 1) SizedBox(width: 12.w),
+            if (i != layout.columns.length - 1) SizedBox(width: 10.w),
           ],
         ],
       ),

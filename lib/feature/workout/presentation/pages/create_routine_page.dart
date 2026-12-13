@@ -1,20 +1,25 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:liftup/core/session/session_manager.dart';
 import 'package:liftup/core/theme/theme_extensions.dart';
-import 'package:liftup/core/widgets/app_confirm_dialog.dart';
-import 'package:liftup/feature/workout/domain/entities/exercise_entity.dart';
-import 'package:liftup/feature/workout/domain/entities/routine_entity.dart';
-import 'package:liftup/feature/workout/presentation/bloc/routine_state.dart';
-import 'package:liftup/feature/workout/presentation/pages/exercise_page.dart';
 import 'package:liftup/core/utils/constants.dart';
 import 'package:liftup/core/utils/validators.dart';
+import 'package:liftup/core/widgets/app_confirm_dialog.dart';
 import 'package:liftup/core/widgets/app_scaffold.dart';
 import 'package:liftup/feature/workout/data/models/routine_model.dart';
-import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/exercise_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_entity.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_event.dart';
+import 'package:liftup/feature/workout/presentation/bloc/routine_state.dart';
+import 'package:liftup/feature/workout/presentation/pages/exercise_page.dart';
 import 'package:liftup/feature/workout/presentation/pages/reorder_exercises_page.dart';
 import 'package:liftup/feature/workout/presentation/widgets/exercise/editable_exercise_body.dart';
 import 'package:liftup/feature/workout/presentation/widgets/exercise/exercise_card.dart';
@@ -37,6 +42,9 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
   bool _hasChanges = false;
 
   bool get isEditMode => widget.existingRoutine != null;
+
+  int get _totalSetsCount =>
+      selectedWorkouts.fold(0, (sum, w) => sum + w.setValueList.length);
 
   @override
   void initState() {
@@ -136,38 +144,37 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
               const Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
-                  'Select Partner Exercise for Superset',
+                  'Pair Superset With',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
               ),
-              ...List.generate(selectedWorkouts.length, (i) {
-                if (i == index) return const SizedBox.shrink();
-                final candidate = selectedWorkouts[i];
-                return ListTile(
-                  title: Text(candidate.exerciseName ?? 'Exercise ${i + 1}'),
-                  onTap: () => Navigator.pop(sheetCtx, i),
-                );
-              }),
+              for (int i = 0; i < selectedWorkouts.length; i++)
+                if (i != index)
+                  ListTile(
+                    title: Text(selectedWorkouts[i].exerciseName ?? 'Exercise'),
+                    onTap: () => Navigator.pop(sheetCtx, i),
+                  ),
             ],
           ),
         );
       },
     );
 
-    if (partnerIndex != null && mounted) {
-      final maxGroup = selectedWorkouts
+    if (partnerIndex != null) {
+      final existingGroups = selectedWorkouts
           .map((w) => w.supersetGroup ?? 0)
           .fold<int>(0, (a, b) => a > b ? a : b);
-      final newGroup = maxGroup + 1;
+      final nextGroup = existingGroups + 1;
       setState(() {
-        current.supersetGroup = newGroup;
-        selectedWorkouts[partnerIndex].supersetGroup = newGroup;
+        selectedWorkouts[index].supersetGroup = nextGroup;
+        selectedWorkouts[partnerIndex].supersetGroup = nextGroup;
       });
       _markChanged();
     }
   }
 
   Future<void> _handleCancel() async {
+    FocusScope.of(context).unfocus();
     if (!_hasChanges) {
       Navigator.pop(context);
       return;
@@ -175,7 +182,7 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
 
     final discard = await AppConfirmDialog.show(
       context,
-      title: "Are you sure you want to discard all changes?",
+      title: "Discard all changes?",
       confirmText: "Discard Changes",
     );
 
@@ -184,8 +191,91 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
     }
   }
 
+  Future<void> _saveRoutine() async {
+    FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) return;
+
+    HapticFeedback.mediumImpact();
+    setState(() => _isSaving = true);
+    final personId =
+        widget.existingRoutine?.routineCreatedPersonId ??
+        (await SessionManager.getUserId()) ??
+        1;
+    if (!mounted) return;
+    final routine = RoutineModel(
+      routineId: widget.existingRoutine?.routineId ?? 0,
+      routineName: routineTitle.trim(),
+      routineCreatedPersonId: personId,
+      routineScope: Constants.exerciseScopePublic,
+      folderId: widget.existingRoutine?.folderId,
+      routineOrder: widget.existingRoutine?.routineOrder ?? 0,
+      routineCreatedDate:
+          widget.existingRoutine?.routineCreatedDate ?? DateTime.now(),
+      workoutList: selectedWorkouts,
+    );
+
+    if (isEditMode) {
+      context.read<RoutineBloc>().add(UpdateRoutine(routine));
+    } else {
+      context.read<RoutineBloc>().add(SaveRoutine(routine));
+    }
+  }
+
+  Future<void> _addExercises() async {
+    FocusScope.of(context).unfocus();
+    final result = await Navigator.push(
+      context,
+      PageRouteBuilder(
+        pageBuilder: (_, __, ___) => const ExercisePage(),
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+      ),
+    );
+
+    if (result != null && result is List<ExerciseEntity>) {
+      setState(() {
+        selectedWorkouts.addAll(
+          result.map(
+            (ex) => RoutineExerciseEntity(
+              exerciseId: ex.exerciseId,
+              exerciseName: ex.exerciseName,
+              exerciseImageUrl: ex.exerciseImageUrl,
+              exerciseType: ex.exerciseType,
+              exerciseBodyParts: ex.exerciseBodyParts,
+              exerciseEquipments: ex.exerciseEquipments,
+              setValueList: [
+                RoutineSetEntity(setCount: 1, setWeight: 0, setRepsCount: 0),
+              ],
+            ),
+          ),
+        );
+      });
+      _markChanged();
+    }
+  }
+
+  Future<void> _openReorder() async {
+    FocusScope.of(context).unfocus();
+    final result = await Navigator.push<List<RoutineExerciseEntity>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReorderExercisesPage(exercises: selectedWorkouts),
+      ),
+    );
+    if (result != null) {
+      setState(() => selectedWorkouts = result);
+      _markChanged();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final topPadding = MediaQuery.of(context).padding.top;
+    final headerHeight = topPadding + 58.h;
+    final bottomBarHeight = MediaQuery.of(context).padding.bottom + 74.h;
+
     return PopScope(
       canPop: !_hasChanges,
       onPopInvokedWithResult: (didPop, result) {
@@ -194,172 +284,125 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
       child: BlocListener<RoutineBloc, RoutineState>(
         listener: (context, state) {
           if (state is RoutineLoaded) {
-            if (_isSaving) {
-              if (mounted) {
-                setState(() => _isSaving = false);
-                Navigator.pop(context);
-              }
+            if (_isSaving && mounted) {
+              setState(() => _isSaving = false);
+              Navigator.pop(context);
             }
           } else if (state is RoutineError) {
-            if (_isSaving) {
-              if (mounted) {
-                setState(() => _isSaving = false);
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(state.message)));
-              }
+            if (_isSaving && mounted) {
+              setState(() => _isSaving = false);
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(state.message)));
             }
           }
         },
         child: AppScaffold(
-          appBar: AppBar(
-            title: Text(isEditMode ? "Edit Routine" : "Create Routine"),
-            centerTitle: true,
-            leading: TextButton(
-              onPressed: _handleCancel,
-              child: const Text("Cancel"),
-            ),
-            leadingWidth: 90,
-            actions: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16.0,
-                  vertical: 8.0,
-                ),
-                child: ElevatedButton(
-                  onPressed: _isSaving
-                      ? null
-                      : () async {
-                          if (_formKey.currentState!.validate()) {
-                            setState(() => _isSaving = true);
-                            final routine = RoutineModel(
-                              routineId: widget.existingRoutine?.routineId ?? 0,
-                              routineName: routineTitle,
-                              routineCreatedPersonId: 1,
-                              routineScope: Constants.exerciseScopePublic,
-                              folderId: widget.existingRoutine?.folderId,
-                              routineOrder:
-                                  widget.existingRoutine?.routineOrder ?? 0,
-                              routineCreatedDate:
-                                  widget.existingRoutine?.routineCreatedDate ??
-                                  DateTime.now(),
-                              workoutList: selectedWorkouts,
-                            );
-
-                            if (isEditMode) {
-                              context.read<RoutineBloc>().add(
-                                UpdateRoutine(routine),
-                              );
-                            } else {
-                              context.read<RoutineBloc>().add(
-                                SaveRoutine(routine),
-                              );
-                            }
-                          }
-                        },
-                  child: _isSaving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : Text(isEditMode ? "Update" : "Save"),
-                ),
-              ),
-            ],
-          ),
-          body: Padding(
-            padding: EdgeInsets.all(20.w),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFormField(
-                    controller: _routineTitleController,
-                    style: context.text.bodyLarge,
-                    decoration: InputDecoration(
-                      border: UnderlineInputBorder(),
-                      enabledBorder: UnderlineInputBorder(
-                        borderSide: BorderSide(color: context.app.border),
-                      ),
-                      focusedBorder: UnderlineInputBorder(
-                        borderSide: BorderSide(
-                          color: context.colors.primary,
-                          width: 2,
-                        ),
-                      ),
-                      hintText: "Routine title",
-                      hintStyle: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: context.app.textSecondary,
-                      ),
-
-                      contentPadding: EdgeInsets.symmetric(vertical: 22),
+          body: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => FocusScope.of(context).unfocus(),
+            child: Stack(
+              children: [
+                // Full-bleed scrollable canvas passing freely behind header & footer
+                Form(
+                  key: _formKey,
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      16.w,
+                      headerHeight + 12.h,
+                      16.w,
+                      bottomBarHeight + 18.h,
                     ),
-                    onChanged: (value) {
-                      setState(() => routineTitle = value);
-                      _markChanged();
-                    },
-                    validator: Validators.validateNotEmpty,
-                  ),
-
-                  SizedBox(height: 30.h),
-
-                  if (selectedWorkouts.isEmpty) ...[
-                    Center(
-                      child: Column(
-                        children: [
-                          Image.asset(
-                            "assets/images/dumbbell_icon.png",
-                            width: 48,
-                            color: context.app.textSecondary,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            "No exercises added yet",
-                            style: context.text.bodyMedium?.copyWith(
-                              color: context.app.textSecondary,
+                    children: [
+                      // Routine Title Input (scrolls away cleanly)
+                      TextFormField(
+                        controller: _routineTitleController,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                        ),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          enabledBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(
+                              color: context.app.border.withValues(alpha: 0.6),
                             ),
+                          ),
+                          focusedBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(
+                              color: context.colors.primary,
+                              width: 1.8,
+                            ),
+                          ),
+                          hintText: "Routine Title",
+                          hintStyle: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.4,
+                            color: context.app.textSecondary.withValues(
+                              alpha: 0.55,
+                            ),
+                          ),
+                          contentPadding: EdgeInsets.symmetric(vertical: 10.h),
+                        ),
+                        onChanged: (value) {
+                          setState(() => routineTitle = value);
+                          _markChanged();
+                        },
+                        validator: Validators.validateNotEmpty,
+                      ),
+
+                      SizedBox(height: 12.h),
+
+                      // Compact Metadata Strip
+                      Row(
+                        children: [
+                          _MetaPill(
+                            icon: HugeIcons.strokeRoundedDumbbell01,
+                            label:
+                                '${selectedWorkouts.length} ${selectedWorkouts.length == 1 ? 'Exercise' : 'Exercises'}',
+                          ),
+                          SizedBox(width: 8.w),
+                          _MetaPill(
+                            icon: HugeIcons.strokeRoundedLayers01,
+                            label:
+                                '$_totalSetsCount ${_totalSetsCount == 1 ? 'Set' : 'Sets'}',
                           ),
                         ],
                       ),
-                    ),
-                  ] else ...[
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: selectedWorkouts.length,
-                        itemBuilder: (context, index) {
+
+                      SizedBox(height: 18.h),
+
+                      if (selectedWorkouts.isEmpty)
+                        _buildEmptyState(context, theme)
+                      else
+                        ...List.generate(selectedWorkouts.length, (index) {
                           final workout = selectedWorkouts[index];
                           final isSuperset = workout.supersetGroup != null;
+
                           return Container(
                             decoration: isSuperset
                                 ? BoxDecoration(
                                     border: Border(
                                       left: BorderSide(
                                         color: context.colors.primary,
-                                        width: 3.5,
+                                        width: 3,
                                       ),
                                     ),
                                   )
                                 : null,
+                            padding: isSuperset
+                                ? EdgeInsets.only(left: 8.w)
+                                : EdgeInsets.zero,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 if (isSuperset)
                                   Padding(
-                                    padding: EdgeInsets.only(
-                                      left: 10.w,
-                                      top: 6.h,
-                                    ),
+                                    padding: EdgeInsets.only(bottom: 6.h),
                                     child: Container(
                                       padding: EdgeInsets.symmetric(
                                         horizontal: 8.w,
-                                        vertical: 2.h,
+                                        vertical: 3.h,
                                       ),
                                       decoration: BoxDecoration(
                                         color: context.colors.primary
@@ -372,7 +415,7 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
                                         'Superset ${workout.supersetGroup}',
                                         style: TextStyle(
                                           fontSize: 10.sp,
-                                          fontWeight: FontWeight.w600,
+                                          fontWeight: FontWeight.w700,
                                           color: context.colors.primary,
                                         ),
                                       ),
@@ -382,8 +425,11 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
                                   exercise: workout,
                                   onExpand: () {},
                                   trailing: ExercisePopupMenu(
+                                    exerciseTitle: workout.exerciseName,
+                                    isInSuperset: isSuperset,
                                     onRemove: () => _removeExercise(index),
                                     onReplace: () async {
+                                      FocusScope.of(context).unfocus();
                                       final result = await Navigator.push(
                                         context,
                                         PageRouteBuilder(
@@ -411,6 +457,10 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
                                                     result.exerciseImageUrl,
                                                 exerciseType:
                                                     result.exerciseType,
+                                                exerciseBodyParts:
+                                                    result.exerciseBodyParts,
+                                                exerciseEquipments:
+                                                    result.exerciseEquipments,
                                                 supersetGroup:
                                                     workout.supersetGroup,
                                                 exerciseNote:
@@ -426,27 +476,7 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
                                         _markChanged();
                                       }
                                     },
-                                    onReorder: () async {
-                                      final result =
-                                          await Navigator.push<
-                                            List<RoutineExerciseEntity>
-                                          >(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder: (_) =>
-                                                  ReorderExercisesPage(
-                                                    exercises: selectedWorkouts,
-                                                  ),
-                                            ),
-                                          );
-
-                                      if (result != null) {
-                                        setState(
-                                          () => selectedWorkouts = result,
-                                        );
-                                        _markChanged();
-                                      }
-                                    },
+                                    onReorder: _openReorder,
                                     onAddToSuperset: () =>
                                         _handleSupersetAction(index),
                                   ),
@@ -476,80 +506,296 @@ class _CreateRoutinePage extends State<CreateRoutinePage> {
                                       });
                                       _markChanged();
                                     },
+                                    onDeleteSet: (setIndex) {
+                                      if (workout.setValueList.length <= 1) {
+                                        return;
+                                      }
+                                      setState(() {
+                                        workout.setValueList.removeAt(setIndex);
+                                        for (
+                                          int i = 0;
+                                          i < workout.setValueList.length;
+                                          i++
+                                        ) {
+                                          workout.setValueList[i].setCount =
+                                              i + 1;
+                                        }
+                                      });
+                                      _markChanged();
+                                    },
                                   ),
                                 ),
                               ],
                             ),
                           );
-                        },
-                      ),
-                    ),
-                  ],
+                        }),
+                    ],
+                  ),
+                ),
 
-                  SizedBox(height: 20.h),
-                  Center(
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () async {
-                          final result = await Navigator.push(
-                            context,
-                            PageRouteBuilder(
-                              pageBuilder: (_, __, ___) => const ExercisePage(),
-                              transitionDuration: Duration.zero,
-                              reverseTransitionDuration: Duration.zero,
+                // Floating Translucent Top Header
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: ClipRect(
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                      child: Container(
+                        padding: EdgeInsets.fromLTRB(
+                          12.w,
+                          topPadding + 8.h,
+                          14.w,
+                          10.h,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.scaffoldBackgroundColor.withValues(
+                            alpha: isDark ? 0.78 : 0.84,
+                          ),
+                          border: Border(
+                            bottom: BorderSide(
+                              color: context.app.border.withValues(alpha: 0.45),
+                              width: 0.6,
                             ),
-                          );
-
-                          if (result != null &&
-                              result is List<ExerciseEntity>) {
-                            setState(() {
-                              selectedWorkouts.addAll(
-                                result.map(
-                                  (ex) => RoutineExerciseEntity(
-                                    exerciseId: ex.exerciseId,
-                                    exerciseName: ex.exerciseName,
-                                    exerciseImageUrl: ex.exerciseImageUrl,
-                                    exerciseType: ex.exerciseType,
-                                    setValueList: [
-                                      RoutineSetEntity(
-                                        setCount: 1,
-                                        setWeight: 0,
-                                        setRepsCount: 0,
-                                      ),
-                                    ],
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            TextButton(
+                              onPressed: _handleCancel,
+                              style: TextButton.styleFrom(
+                                foregroundColor: context.app.textSecondary,
+                                padding: EdgeInsets.symmetric(horizontal: 8.w),
+                              ),
+                              child: const Text(
+                                'Cancel',
+                                style: TextStyle(fontWeight: FontWeight.w500),
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    isEditMode ? 'Edit Routine' : 'New Routine',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.2,
+                                    ),
                                   ),
+                                ],
+                              ),
+                            ),
+                            ElevatedButton(
+                              onPressed: _isSaving ? null : _saveRoutine,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: context.colors.primary,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                minimumSize: Size(68.w, 34.h),
+                                padding: EdgeInsets.symmetric(horizontal: 14.w),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20.r),
                                 ),
-                              );
-                            });
-                            _markChanged();
-                          }
-                        },
-                        icon: Icon(Icons.add, color: Colors.white),
-                        label: Text("Add Exercise"),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: context.colors.primary,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 12,
-                            horizontal: 20,
-                          ),
-                          textStyle: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.normal,
-                          ),
+                              ),
+                              child: _isSaving
+                                  ? const SizedBox(
+                                      width: 15,
+                                      height: 15,
+                                      child: CircularProgressIndicator(
+                                        color: Colors.white,
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Text(
+                                      isEditMode ? 'Update' : 'Save',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+
+                // Floating Translucent Bottom Bar
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ClipRect(
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                      child: Container(
+                        padding: EdgeInsets.fromLTRB(
+                          16.w,
+                          10.h,
+                          16.w,
+                          MediaQuery.of(context).padding.bottom + 12.h,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.scaffoldBackgroundColor.withValues(
+                            alpha: isDark ? 0.80 : 0.86,
+                          ),
+                          border: Border(
+                            top: BorderSide(
+                              color: context.app.border.withValues(alpha: 0.45),
+                              width: 0.6,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            if (selectedWorkouts.length > 1) ...[
+                              InkWell(
+                                onTap: _openReorder,
+                                borderRadius: BorderRadius.circular(14.r),
+                                child: Container(
+                                  height: 44.h,
+                                  width: 44.h,
+                                  decoration: BoxDecoration(
+                                    color: context.app.card,
+                                    borderRadius: BorderRadius.circular(14.r),
+                                    border: Border.all(
+                                      color: context.app.border.withValues(
+                                        alpha: 0.7,
+                                      ),
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedArrowUpDown,
+                                    size: 18.sp,
+                                    color: context.colors.onSurface,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(width: 10.w),
+                            ],
+                            Expanded(
+                              child: SizedBox(
+                                height: 44.h,
+                                child: ElevatedButton.icon(
+                                  onPressed: _addExercises,
+                                  icon: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedAdd01,
+                                    size: 18.sp,
+                                    color: Colors.white,
+                                  ),
+                                  label: const Text(
+                                    'Add Exercise',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: context.colors.primary,
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14.r),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(BuildContext context, ThemeData theme) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 40.h),
+      decoration: BoxDecoration(
+        color: context.app.card,
+        borderRadius: BorderRadius.circular(18.r),
+        border: Border.all(
+          color: context.app.border.withValues(alpha: 0.7),
+          width: 0.8,
+        ),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 56.w,
+            height: 56.w,
+            decoration: BoxDecoration(
+              color: context.colors.primary.withValues(alpha: 0.10),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: HugeIcon(
+              icon: HugeIcons.strokeRoundedDumbbell01,
+              size: 26.sp,
+              color: context.colors.primary,
+            ),
+          ),
+          SizedBox(height: 14.h),
+          Text(
+            'No exercises added yet',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.2,
+            ),
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            'Tap + Add Exercise below to start building your routine.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: context.app.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MetaPill extends StatelessWidget {
+  final dynamic icon;
+  final String label;
+
+  const _MetaPill({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+      decoration: BoxDecoration(
+        color: context.app.border.withValues(alpha: 0.30),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          HugeIcon(icon: icon, size: 13.sp, color: context.app.textSecondary),
+          SizedBox(width: 5.w),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: context.app.textSecondary,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ),
     );
   }

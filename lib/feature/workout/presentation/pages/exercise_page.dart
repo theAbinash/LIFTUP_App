@@ -68,13 +68,6 @@ class _ExercisePage extends State<ExercisePage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Future.delayed(const Duration(milliseconds: 100), () {
-        if (mounted) {
-          _searchFocusNode.requestFocus();
-        }
-      });
-    });
     context.read<ExerciseBloc>().add(LoadExercises());
   }
 
@@ -250,22 +243,7 @@ class _ExercisePage extends State<ExercisePage> {
   }
 
   Future<void> _showCustomExerciseSheet({ExerciseEntity? existing}) async {
-    final nameCtrl = TextEditingController(text: existing?.exerciseName ?? '');
-    final instrCtrl = TextEditingController(
-      text: existing?.exerciseInstructions ?? '',
-    );
-    String primaryMuscle = (existing?.exerciseBodyParts.isNotEmpty ?? false)
-        ? existing!.exerciseBodyParts.first
-        : allMuscles.first;
-    final secondaryMuscles = <String>[];
-    String equipment = (existing?.exerciseEquipments.isNotEmpty ?? false)
-        ? existing!.exerciseEquipments.first
-        : allEquipments.first;
-    int trackingType =
-        existing?.exerciseType ?? Constants.exerciseTypeWithWeightAndReps;
-
-    final formKey = GlobalKey<FormState>();
-
+    final bloc = context.read<ExerciseBloc>();
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -275,170 +253,14 @@ class _ExercisePage extends State<ExercisePage> {
           top: Radius.circular(AppRadius.lg.r),
         ),
       ),
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                16.w,
-                14.h,
-                16.w,
-                MediaQuery.of(context).viewInsets.bottom + 16.h,
-              ),
-              child: SingleChildScrollView(
-                child: Form(
-                  key: formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        existing == null
-                            ? 'Create Custom Exercise'
-                            : 'Edit Custom Exercise',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      SizedBox(height: 14.h),
-                      TextFormField(
-                        controller: nameCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Exercise Name',
-                          hintText: 'e.g., Incline Smith Press',
-                        ),
-                        validator: (v) =>
-                            v == null || v.trim().isEmpty ? 'Required' : null,
-                      ),
-                      SizedBox(height: 12.h),
-                      DropdownButtonFormField<String>(
-                        initialValue: allMuscles.contains(primaryMuscle)
-                            ? primaryMuscle
-                            : allMuscles.first,
-                        decoration: const InputDecoration(
-                          labelText: 'Primary Muscle',
-                        ),
-                        items: allMuscles
-                            .map(
-                              (m) => DropdownMenuItem(value: m, child: Text(m)),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setSheetState(() => primaryMuscle = v);
-                          }
-                        },
-                      ),
-                      SizedBox(height: 12.h),
-                      DropdownButtonFormField<String>(
-                        initialValue: allEquipments.contains(equipment)
-                            ? equipment
-                            : allEquipments.first,
-                        decoration: const InputDecoration(
-                          labelText: 'Equipment',
-                        ),
-                        items: allEquipments
-                            .map(
-                              (e) => DropdownMenuItem(value: e, child: Text(e)),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setSheetState(() => equipment = v);
-                          }
-                        },
-                      ),
-                      SizedBox(height: 12.h),
-                      DropdownButtonFormField<int>(
-                        initialValue: trackingTypeLabels.containsKey(trackingType)
-                            ? trackingType
-                            : Constants.exerciseTypeWithWeightAndReps,
-                        decoration: const InputDecoration(
-                          labelText: 'Tracking Type',
-                        ),
-                        items: trackingTypeLabels.entries
-                            .map(
-                              (e) => DropdownMenuItem(
-                                value: e.key,
-                                child: Text(e.value),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setSheetState(() => trackingType = v);
-                          }
-                        },
-                      ),
-                      SizedBox(height: 12.h),
-                      TextFormField(
-                        controller: instrCtrl,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Instructions (optional)',
-                          hintText: 'Form cues or setup notes',
-                        ),
-                      ),
-                      SizedBox(height: 18.h),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: () {
-                            if (!formKey.currentState!.validate()) return;
-                            final bloc = this.context.read<ExerciseBloc>();
-                            if (existing == null) {
-                              bloc.add(
-                                CreateCustomExerciseEvent(
-                                  name: nameCtrl.text.trim(),
-                                  equipments: [equipment],
-                                  primaryMuscles: [primaryMuscle],
-                                  secondaryMuscles: secondaryMuscles,
-                                  trackingType: trackingType,
-                                  instructions: instrCtrl.text.trim().isEmpty
-                                      ? null
-                                      : instrCtrl.text.trim(),
-                                ),
-                              );
-                            } else {
-                              bloc.add(
-                                UpdateCustomExerciseEvent(
-                                  ExerciseEntity(
-                                    exerciseId: existing.exerciseId,
-                                    exerciseName: nameCtrl.text.trim(),
-                                    exerciseImageUrl: existing.exerciseImageUrl,
-                                    exerciseEquipments: [equipment],
-                                    exerciseBodyParts: [primaryMuscle],
-                                    exerciseType: trackingType,
-                                    exerciseInstructions:
-                                        instrCtrl.text.trim().isEmpty
-                                        ? null
-                                        : instrCtrl.text.trim(),
-                                    isCustom: true,
-                                  ),
-                                ),
-                              );
-                            }
-                            Navigator.pop(sheetContext);
-                          },
-                          child: Text(
-                            existing == null
-                                ? 'Create Exercise'
-                                : 'Save Changes',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => _CustomExerciseSheet(
+        existing: existing,
+        allMuscles: allMuscles,
+        allEquipments: allEquipments,
+        trackingTypeLabels: trackingTypeLabels,
+        bloc: bloc,
+      ),
     );
-
-    nameCtrl.dispose();
-    instrCtrl.dispose();
   }
 
   void _finishSelection(Set<int> selectedIds, List<ExerciseEntity> exercise) {
@@ -486,7 +308,7 @@ class _ExercisePage extends State<ExercisePage> {
                     child: TextField(
                       controller: _searchController,
                       focusNode: _searchFocusNode,
-                      autofocus: true,
+                      autofocus: false,
                       style: Theme.of(context).textTheme.bodyLarge,
                       decoration: InputDecoration(
                         prefixIcon: Icon(
@@ -796,6 +618,197 @@ class _FilterPillButton extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
       ),
       child: Text(label, style: TextStyle(fontSize: 12.sp)),
+    );
+  }
+}
+
+class _CustomExerciseSheet extends StatefulWidget {
+  final ExerciseEntity? existing;
+  final List<String> allMuscles;
+  final List<String> allEquipments;
+  final Map<int, String> trackingTypeLabels;
+  final ExerciseBloc bloc;
+
+  const _CustomExerciseSheet({
+    required this.existing,
+    required this.allMuscles,
+    required this.allEquipments,
+    required this.trackingTypeLabels,
+    required this.bloc,
+  });
+
+  @override
+  State<_CustomExerciseSheet> createState() => _CustomExerciseSheetState();
+}
+
+class _CustomExerciseSheetState extends State<_CustomExerciseSheet> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _instrCtrl;
+  late String _primaryMuscle;
+  late String _equipment;
+  late int _trackingType;
+  final _formKey = GlobalKey<FormState>();
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    _nameCtrl = TextEditingController(text: existing?.exerciseName ?? '');
+    _instrCtrl = TextEditingController(
+      text: existing?.exerciseInstructions ?? '',
+    );
+    _primaryMuscle = (existing?.exerciseBodyParts.isNotEmpty ?? false)
+        ? existing!.exerciseBodyParts.first
+        : widget.allMuscles.first;
+    _equipment = (existing?.exerciseEquipments.isNotEmpty ?? false)
+        ? existing!.exerciseEquipments.first
+        : widget.allEquipments.first;
+    _trackingType =
+        existing?.exerciseType ?? Constants.exerciseTypeWithWeightAndReps;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _instrCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16.w,
+        14.h,
+        16.w,
+        MediaQuery.of(context).viewInsets.bottom + 16.h,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                existing == null
+                    ? 'Create Custom Exercise'
+                    : 'Edit Custom Exercise',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              SizedBox(height: 14.h),
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Exercise Name *',
+                  hintText: 'e.g., Landmine Chest Press',
+                ),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Enter exercise name'
+                    : null,
+              ),
+              SizedBox(height: 12.h),
+              DropdownButtonFormField<String>(
+                initialValue: widget.allMuscles.contains(_primaryMuscle)
+                    ? _primaryMuscle
+                    : widget.allMuscles.first,
+                decoration: const InputDecoration(labelText: 'Primary Muscle'),
+                items: widget.allMuscles
+                    .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _primaryMuscle = v);
+                },
+              ),
+              SizedBox(height: 12.h),
+              DropdownButtonFormField<String>(
+                initialValue: widget.allEquipments.contains(_equipment)
+                    ? _equipment
+                    : widget.allEquipments.first,
+                decoration: const InputDecoration(labelText: 'Equipment'),
+                items: widget.allEquipments
+                    .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _equipment = v);
+                },
+              ),
+              SizedBox(height: 12.h),
+              DropdownButtonFormField<int>(
+                initialValue: widget.trackingTypeLabels.containsKey(_trackingType)
+                    ? _trackingType
+                    : Constants.exerciseTypeWithWeightAndReps,
+                decoration: const InputDecoration(labelText: 'Tracking Type'),
+                items: widget.trackingTypeLabels.entries
+                    .map(
+                      (e) =>
+                          DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _trackingType = v);
+                },
+              ),
+              SizedBox(height: 12.h),
+              TextFormField(
+                controller: _instrCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Instructions (optional)',
+                  hintText: 'Form cues or setup notes',
+                ),
+              ),
+              SizedBox(height: 18.h),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () {
+                    if (!_formKey.currentState!.validate()) return;
+                    if (existing == null) {
+                      widget.bloc.add(
+                        CreateCustomExerciseEvent(
+                          name: _nameCtrl.text.trim(),
+                          equipments: [_equipment],
+                          primaryMuscles: [_primaryMuscle],
+                          secondaryMuscles: const [],
+                          trackingType: _trackingType,
+                          instructions: _instrCtrl.text.trim().isEmpty
+                              ? null
+                              : _instrCtrl.text.trim(),
+                        ),
+                      );
+                    } else {
+                      widget.bloc.add(
+                        UpdateCustomExerciseEvent(
+                          ExerciseEntity(
+                            exerciseId: existing.exerciseId,
+                            exerciseName: _nameCtrl.text.trim(),
+                            exerciseImageUrl: existing.exerciseImageUrl,
+                            exerciseEquipments: [_equipment],
+                            exerciseBodyParts: [_primaryMuscle],
+                            exerciseType: _trackingType,
+                            exerciseInstructions: _instrCtrl.text.trim().isEmpty
+                                ? null
+                                : _instrCtrl.text.trim(),
+                            isCustom: true,
+                          ),
+                        ),
+                      );
+                    }
+                    Navigator.pop(context);
+                  },
+                  child: Text(
+                    existing == null ? 'Create Exercise' : 'Save Changes',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

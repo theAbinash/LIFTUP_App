@@ -26,7 +26,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
       final 
     } */
 
-   final userId = await SessionManager.getUserId() ?? 0;
+   final userId = await SessionManager.getUserId() ?? 1;
 
    final localdata = await localDataSource.getRoutineList(userId);
 

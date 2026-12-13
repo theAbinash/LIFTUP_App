@@ -41,8 +41,9 @@ class ExerciseLocalDataSourceImpl implements ExerciseLocalDataSource {
       }
       await batch.commit(noResult: true);
 
+      final muscleBatch = txn.batch();
       for (final data in dataList) {
-        await txn.delete(
+        muscleBatch.delete(
           'tb_exercise_muscle',
           where: 'em_exercise_id = ?',
           whereArgs: [data.exerciseId],
@@ -50,7 +51,7 @@ class ExerciseLocalDataSourceImpl implements ExerciseLocalDataSource {
         for (final muscle in data.exerciseBodyParts) {
           final name = muscle.trim();
           if (name.isEmpty) continue;
-          await txn.insert('tb_exercise_muscle', {
+          muscleBatch.insert('tb_exercise_muscle', {
             'sync_id': UuidGenerator.v4(),
             'em_exercise_id': data.exerciseId,
             'em_muscle_name': name,
@@ -60,6 +61,7 @@ class ExerciseLocalDataSourceImpl implements ExerciseLocalDataSource {
           });
         }
       }
+      await muscleBatch.commit(noResult: true);
     });
   }
 

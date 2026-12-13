@@ -10,7 +10,7 @@ import 'package:liftup/feature/workout/presentation/bloc/routine_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_event.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_state.dart';
 import 'package:liftup/feature/workout/presentation/pages/workout_completed_page.dart';
-import 'package:liftup/feature/workout/presentation/widgets/customizedButton.dart';
+import 'package:liftup/feature/workout/presentation/widgets/customized_button.dart';
 import 'package:liftup/injection_container.dart' as di;
 
 class WorkoutSavePage extends StatefulWidget {
@@ -26,7 +26,7 @@ class WorkoutSavePage extends StatefulWidget {
     required this.totalVolumeKg,
     required this.completedSets,
     required this.totalSets,
-    required this.session
+    required this.session,
   });
 
   @override
@@ -74,232 +74,223 @@ class _WorkoutSavePageState extends State<WorkoutSavePage> {
     return BlocListener<RoutineBloc, RoutineState>(
       listener: (context, state) {
         if (state is SaveWorkoutSuccess) {
-          Navigator.pushReplacement(context, 
+          Navigator.pushReplacement(
+            context,
             MaterialPageRoute(
-              builder: (_) => WorkoutCompletedPage(session: state.session)
-              )
-            );
+              builder: (_) => WorkoutCompletedPage(session: state.session),
+            ),
+          );
         }
 
-        if (state is RoutineError) {  
-          
-        }
+        if (state is RoutineError) {}
       },
 
       child: AppScaffold(
-      appBar: AppBar(
-        title: const Text("Save Workout"),
-        actions: [
-          SizedBox(
-            width: 90.w,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius:
-                      BorderRadius.circular(6.r),
-                ),
-              ),
-              onPressed: _saveWorkout,
-              child: Text(
-                "Save",
-                style: TextStyle(
-                  fontSize: 18.sp,
-                  fontWeight: FontWeight.normal
-                ),  
-              ),
-            )
-          )
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: AppInsets.screen,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  widget.session.routineName,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
+        appBar: AppBar(
+          title: const Text("Save Workout"),
+          actions: [
+            SizedBox(
+              width: 90.w,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6.r),
                   ),
                 ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context), 
-                  icon: const Icon(Icons.close)
-                )
-              ],
-            ),
-
-            SizedBox(height: 20.h),
-
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _statItem("Duration", formatDuration(widget.duration)),
-                _statItem("Volume", "${widget.totalVolumeKg.toStringAsFixed(0)} kg"),
-                _statItem("Sets", widget.completedSets.toString()),
-              ],
-            ),
-
-            SizedBox(height: 4.h),
-            Divider(),
-
-            _sectionLabel("When"),
-            SizedBox(height: 5.h),
-            Text(
-              _formatDateTime(widget.session.startTime),
-              style: const TextStyle(
-                color: Colors.blue,
-                fontSize: 18,
+                onPressed: _saveWorkout,
+                child: Text(
+                  "Save",
+                  style: TextStyle(
+                    fontSize: 18.sp,
+                    fontWeight: FontWeight.normal,
+                  ),
+                ),
               ),
             ),
-            Divider(),
-
-            SizedBox(height: 5.h,),
-            InkWell(
-              onTap: () {
-
-              },
-              child: Row(
+          ],
+        ),
+        body: SingleChildScrollView(
+          padding: AppInsets.screen,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Container(
-                    height: 64,
-                    width: 64,
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: Colors.grey,
-                        style: BorderStyle.solid,
-                      ),
-                      borderRadius: BorderRadius.circular(12),
+                  Text(
+                    widget.session.routineName,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
                     ),
-                    child: const Icon(Icons.add_a_photo_outlined),
                   ),
-
-                  SizedBox(width: 16.h),
-                  const Text(
-                    "Add a photo / video",
-                    style: TextStyle(fontSize: 16),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
                   ),
                 ],
               ),
-            ),
-            SizedBox(height: 5.h,),
-            Divider(),
 
-            // Description
-            _sectionLabel("Description"),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _noteController,
-              maxLines: 3,
-              minLines: 1,
-              decoration: const InputDecoration(
-                hintText: "How did your workout go? Leave some notes here...",
-                border: InputBorder.none,
-              ),
-            ),
-            Divider(),
+              SizedBox(height: 20.h),
 
-            // Visibility
-            _settingsTile(
-              title: "Visibility",
-              value: "Everyone",
-              onTap: () {},
-            ),
-            Divider(),
-
-            // Routine settings
-            _settingsTile(
-              title: "Routine Settings",
-              onTap: () {},
-            ),
-
-          SizedBox(height: 30.h),
-
-          Center(
-            child: TextButton(
-              onPressed: () {
-                showDialog(
-                  context: context,
-                  barrierDismissible: true,
-                  builder: (_) {
-                    return Dialog(
-                      backgroundColor: Colors.transparent,
-                      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).cardColor,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(height: 8.h,),
-
-                            Text(
-                              "Are you sure you want to discard this workout?",
-                              textAlign: TextAlign.center,
-                              //style: Theme.of(context).textTheme.titleSmall,
-                            ),
-
-                            SizedBox(height: 20.h),
-
-                            Customizedbutton(
-                              buttonText: "Discard Workout",
-                              textColor: Colors.red,
-                              onPressed: () async {
-                                final wsId = widget.session.workoutSessionId;
-                                if (wsId != null) {
-                                  await di.sl<RoutineRepository>()
-                                      .discardActiveWorkoutSession(wsId);
-                                }
-                                if (!context.mounted) return;
-                                Navigator.pushAndRemoveUntil(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => const HomeLayoutPage(),
-                                  ),
-                                  (route) => false,
-                                );
-                              },
-                            ),
-
-                            SizedBox(height: 5.h,),
-
-                            Customizedbutton(
-                              buttonText: "Cancel", 
-                              onPressed: () => Navigator.pop(context),
-                            ),
-                            
-                          ],
-                        ),
-                      ),
-                    );
-                  }
-                  );
-              },  
-              child: const Text(
-                "Discard Workout",
-                style: TextStyle(
-                    color: Colors.red,
-                    fontSize: 16,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _statItem("Duration", formatDuration(widget.duration)),
+                  _statItem(
+                    "Volume",
+                    "${widget.totalVolumeKg.toStringAsFixed(0)} kg",
                   ),
-              )
+                  _statItem("Sets", widget.completedSets.toString()),
+                ],
               ),
-          )
 
-          ],
+              SizedBox(height: 4.h),
+              Divider(),
+
+              _sectionLabel("When"),
+              SizedBox(height: 5.h),
+              Text(
+                _formatDateTime(widget.session.startTime),
+                style: const TextStyle(color: Colors.blue, fontSize: 18),
+              ),
+              Divider(),
+
+              SizedBox(height: 5.h),
+              InkWell(
+                onTap: () {},
+                child: Row(
+                  children: [
+                    Container(
+                      height: 64,
+                      width: 64,
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: Colors.grey,
+                          style: BorderStyle.solid,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.add_a_photo_outlined),
+                    ),
+
+                    SizedBox(width: 16.h),
+                    const Text(
+                      "Add a photo / video",
+                      style: TextStyle(fontSize: 16),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: 5.h),
+              Divider(),
+
+              // Description
+              _sectionLabel("Description"),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _noteController,
+                maxLines: 3,
+                minLines: 1,
+                decoration: const InputDecoration(
+                  hintText: "How did your workout go? Leave some notes here...",
+                  border: InputBorder.none,
+                ),
+              ),
+              Divider(),
+
+              // Visibility
+              _settingsTile(
+                title: "Visibility",
+                value: "Everyone",
+                onTap: () {},
+              ),
+              Divider(),
+
+              // Routine settings
+              _settingsTile(title: "Routine Settings", onTap: () {}),
+
+              SizedBox(height: 30.h),
+
+              Center(
+                child: TextButton(
+                  onPressed: () {
+                    showDialog(
+                      context: context,
+                      barrierDismissible: true,
+                      builder: (_) {
+                        return Dialog(
+                          backgroundColor: Colors.transparent,
+                          insetPadding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).cardColor,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(height: 8.h),
+
+                                Text(
+                                  "Are you sure you want to discard this workout?",
+                                  textAlign: TextAlign.center,
+                                  //style: Theme.of(context).textTheme.titleSmall,
+                                ),
+
+                                SizedBox(height: 20.h),
+
+                                Customizedbutton(
+                                  buttonText: "Discard Workout",
+                                  textColor: Colors.red,
+                                  onPressed: () async {
+                                    final wsId =
+                                        widget.session.workoutSessionId;
+                                    if (wsId != null) {
+                                      await di
+                                          .sl<RoutineRepository>()
+                                          .discardActiveWorkoutSession(wsId);
+                                    }
+                                    if (!context.mounted) return;
+                                    Navigator.pushAndRemoveUntil(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const HomeLayoutPage(),
+                                      ),
+                                      (route) => false,
+                                    );
+                                  },
+                                ),
+
+                                SizedBox(height: 5.h),
+
+                                Customizedbutton(
+                                  buttonText: "Cancel",
+                                  onPressed: () => Navigator.pop(context),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                  child: const Text(
+                    "Discard Workout",
+                    style: TextStyle(color: Colors.red, fontSize: 16),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      )
       ),
     );
-    
   }
 
   // ---------- Helpers ----------
@@ -307,33 +298,18 @@ class _WorkoutSavePageState extends State<WorkoutSavePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: Colors.grey,
-            fontSize: 13,
-          ),
-        ),
+        Text(label, style: const TextStyle(color: Colors.grey, fontSize: 13)),
         const SizedBox(height: 4),
         Text(
           value,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
         ),
       ],
     );
   }
 
   Widget _sectionLabel(String text) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 14,
-        color: Colors.grey,
-      ),
-    );
+    return Text(text, style: const TextStyle(fontSize: 14, color: Colors.grey));
   }
 
   Widget _settingsTile({
@@ -348,10 +324,7 @@ class _WorkoutSavePageState extends State<WorkoutSavePage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (value != null)
-            Text(
-              value,
-              style: const TextStyle(color: Colors.grey),
-            ),
+            Text(value, style: const TextStyle(color: Colors.grey)),
           const Icon(Icons.chevron_right),
         ],
       ),
@@ -377,9 +350,8 @@ class _WorkoutSavePageState extends State<WorkoutSavePage> {
       "Sep",
       "Oct",
       "Nov",
-      "Dec"
+      "Dec",
     ];
     return months[m - 1];
   }
-  
 }

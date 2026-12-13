@@ -106,7 +106,8 @@ class RoutineStats extends StatelessWidget {
 
           Expanded(
             child: _StatItem(
-              value: "${routine.estimatedDuration}",
+              value:
+                  "${routine.workoutList?.fold<int>(0, (s, w) => s + w.setValueList.length) ?? 0}",
               label: "Sets",
             ),
           ),

@@ -34,6 +34,10 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
     LoadExercises event,
     Emitter<ExerciseState> emit,
   ) async {
+    if (_allExercises.isNotEmpty) {
+      emit(ExerciseLoaded(exercises: _applyCurrentFilter(), selectedIds: {}));
+      return;
+    }
     emit(ExerciseLoading());
     try {
       _allExercises = await getExercises();
