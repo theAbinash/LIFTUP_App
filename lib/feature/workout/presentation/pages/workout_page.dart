@@ -716,13 +716,19 @@ class _WorkoutWidget extends State<WorkoutWidget> {
 
   Widget _buildRoutineCard(BuildContext context, RoutineEntity routine) {
     return GestureDetector(
-      onTap: () {
-        Navigator.push(
+      onTap: () async {
+        final result = await Navigator.push(
           context,
           MaterialPageRoute(
             builder: (_) => RoutinePage(routineId: routine.routineId),
           ),
         );
+        if (!mounted) return;
+        if (result is WorkoutSessionEntity && !result.isCompleted) {
+          setState(() => _pausedSession = result);
+        } else {
+          await _loadUnfinishedSession();
+        }
       },
       child: Container(
         margin: EdgeInsets.only(bottom: 12.h),

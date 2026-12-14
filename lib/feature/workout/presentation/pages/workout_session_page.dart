@@ -310,6 +310,7 @@ class _WorkoutSessionPageState extends State<WorkoutSessionPage>
   }
 
   void _pauseAndExit() {
+    _pauseTimer();
     session.elapsedDuration = _elapsed;
     if (Navigator.canPop(context)) {
       Navigator.pop(context, session);
@@ -330,14 +331,14 @@ class _WorkoutSessionPageState extends State<WorkoutSessionPage>
     final seconds = twoDigits(d.inSeconds.remainder(60));
 
     if (hours > 0) {
-      return "$hours hr $minutes min";
+      return "${hours}h ${minutes}m";
     }
 
     if (d.inMinutes > 0) {
-      return "$minutes min $seconds s";
+      return "${minutes}m ${seconds}s";
     }
 
-    return "$seconds s";
+    return "${seconds}s";
   }
 
   int _getTotalSets() {

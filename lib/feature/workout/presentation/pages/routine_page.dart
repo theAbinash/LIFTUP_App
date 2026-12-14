@@ -92,10 +92,13 @@ class _RoutinePageState extends State<RoutinePage> {
       userId: userId == 0 ? 1 : userId,
     );
 
-    Navigator.push(
+    final returned = await Navigator.push<WorkoutSessionEntity>(
       context,
       MaterialPageRoute(builder: (_) => WorkoutSessionPage(session: session)),
     );
+    if (returned != null && !returned.isCompleted && mounted) {
+      Navigator.pop(context, returned);
+    }
   }
 
   Future<void> _openEdit(RoutineEntity routine) async {
