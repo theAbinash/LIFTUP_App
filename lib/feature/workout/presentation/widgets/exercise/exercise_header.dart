@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:liftup/core/theme/theme_extensions.dart';
 import 'package:liftup/feature/workout/presentation/widgets/exercise/exercise_info.dart';
 
@@ -84,12 +83,14 @@ class ExerciseHeader extends StatelessWidget {
 class _FallbackThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: HugeIcon(
-        icon: HugeIcons.strokeRoundedDumbbell01,
-        size: 20.sp,
-        color: context.colors.primary,
-      ),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Image.asset(
+      isDark
+          ? 'assets/images/logo_black_bg.png'
+          : 'assets/images/logo_white_bg.png',
+      width: 46.w,
+      height: 46.w,
+      fit: BoxFit.cover,
     );
   }
 }

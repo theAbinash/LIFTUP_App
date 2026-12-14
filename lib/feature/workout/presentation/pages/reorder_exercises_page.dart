@@ -70,22 +70,31 @@ class _ReorderExercisesPageState extends State<ReorderExercisesPage> {
                       const SizedBox(width: 14),
 
                       /// Thumbnail
-                      ClipOval(
-                        child: Image.network(
-                          exercise.exerciseImageUrl ?? "",
-                          width: 44,
-                          height: 44,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Theme.of(context).dividerColor,
-                            ),
-                            child: const Icon(Icons.fitness_center, size: 20),
-                          ),
-                        ),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: (exercise.exerciseImageUrl ?? '').trim().isNotEmpty
+                            ? Image.network(
+                                exercise.exerciseImageUrl!,
+                                width: 44,
+                                height: 44,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Image.asset(
+                                  Theme.of(context).brightness == Brightness.dark
+                                      ? 'assets/images/logo_black_bg.png'
+                                      : 'assets/images/logo_white_bg.png',
+                                  width: 44,
+                                  height: 44,
+                                  fit: BoxFit.cover,
+                                ),
+                              )
+                            : Image.asset(
+                                Theme.of(context).brightness == Brightness.dark
+                                    ? 'assets/images/logo_black_bg.png'
+                                    : 'assets/images/logo_white_bg.png',
+                                width: 44,
+                                height: 44,
+                                fit: BoxFit.cover,
+                              ),
                       ),
 
                       const SizedBox(width: 14),
