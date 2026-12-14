@@ -39,7 +39,6 @@ class ExerciseTableLayout {
     columns: [
       ExerciseColumnConfig(type: ExerciseColumnType.set, width: _setW),
       ExerciseColumnConfig(type: ExerciseColumnType.reps, flex: 1),
-      ExerciseColumnConfig(type: ExerciseColumnType.spacer, flex: 2),
     ],
   );
 
@@ -48,7 +47,6 @@ class ExerciseTableLayout {
       ExerciseColumnConfig(type: ExerciseColumnType.set, width: _setW),
       ExerciseColumnConfig(type: ExerciseColumnType.weight, flex: 1),
       ExerciseColumnConfig(type: ExerciseColumnType.reps, flex: 1),
-      ExerciseColumnConfig(type: ExerciseColumnType.spacer, flex: 2),
     ],
   );
 
@@ -57,7 +55,6 @@ class ExerciseTableLayout {
       ExerciseColumnConfig(type: ExerciseColumnType.set, width: _setW),
       ExerciseColumnConfig(type: ExerciseColumnType.weight, flex: 1),
       ExerciseColumnConfig(type: ExerciseColumnType.duration, flex: 1),
-      ExerciseColumnConfig(type: ExerciseColumnType.spacer, flex: 2),
     ],
   );
 
@@ -65,7 +62,6 @@ class ExerciseTableLayout {
     columns: [
       ExerciseColumnConfig(type: ExerciseColumnType.set, width: _setW),
       ExerciseColumnConfig(type: ExerciseColumnType.duration, flex: 1),
-      ExerciseColumnConfig(type: ExerciseColumnType.spacer, flex: 2),
     ],
   );
 
@@ -73,7 +69,6 @@ class ExerciseTableLayout {
     columns: [
       ExerciseColumnConfig(type: ExerciseColumnType.set, width: _setW),
       ExerciseColumnConfig(type: ExerciseColumnType.distance, flex: 1),
-      ExerciseColumnConfig(type: ExerciseColumnType.spacer, flex: 2),
     ],
   );
 
@@ -82,7 +77,6 @@ class ExerciseTableLayout {
       ExerciseColumnConfig(type: ExerciseColumnType.set, width: _setW),
       ExerciseColumnConfig(type: ExerciseColumnType.weight, flex: 1),
       ExerciseColumnConfig(type: ExerciseColumnType.distance, flex: 1),
-      ExerciseColumnConfig(type: ExerciseColumnType.spacer, flex: 2),
     ],
   );
 

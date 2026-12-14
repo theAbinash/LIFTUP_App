@@ -1,33 +1,19 @@
 import 'dart:convert';
 
-import 'package:liftup/core/utils/logger.dart';
 import 'package:liftup/feature/workout/domain/entities/exercise_entity.dart';
 
 class ExerciseModel extends ExerciseEntity {
-  final int exerciseId;
-  final String exerciseName;
-  final String exerciseImageUrl;
-  final List<String> exerciseEquipments;
-  final List<String> exerciseBodyParts;
-  final int? exerciseMeasurementFlag;
-  final int exerciseType;
-
-  ExerciseModel({
-    required this.exerciseId,
-    required this.exerciseName,
-    required this.exerciseImageUrl,
-    required this.exerciseEquipments,
-    required this.exerciseBodyParts,
-    required this.exerciseType,
-    this.exerciseMeasurementFlag
-  }) : super(
-    exerciseId: exerciseId, 
-    exerciseName: exerciseName, 
-    exerciseImageUrl: exerciseImageUrl, 
-    exerciseEquipments: exerciseEquipments, 
-    exerciseBodyParts: exerciseBodyParts,
-    exerciseType: exerciseType
-    );
+  const ExerciseModel({
+    required super.exerciseId,
+    required super.exerciseName,
+    required super.exerciseImageUrl,
+    required super.exerciseEquipments,
+    required super.exerciseBodyParts,
+    required super.exerciseType,
+    super.exerciseMeasurementFlag,
+    super.exerciseInstructions,
+    super.isCustom = false,
+  });
 
   Map<String, dynamic> toMap() {
     return {
@@ -37,12 +23,13 @@ class ExerciseModel extends ExerciseEntity {
       'exercise_equipments': jsonEncode(exerciseEquipments),
       'exercise_primary_muscle': jsonEncode(exerciseBodyParts),
       'exercise_measurement_flag': exerciseMeasurementFlag,
-      'exercise_etm_id': exerciseType
+      'exercise_etm_id': exerciseType,
+      'exercise_instructions': exerciseInstructions,
+      'exercise_is_custom': isCustom ? 1 : 0,
     };
   }
 
   factory ExerciseModel.fromMap(Map<String, dynamic> map) {
-    AppLogger.log("DB row: $map");
     return ExerciseModel(
       exerciseId: map['exercise_id'] ?? 0,
       exerciseName: map['exercise_name'] ?? '',
@@ -55,6 +42,8 @@ class ExerciseModel extends ExerciseEntity {
           : [],
       exerciseMeasurementFlag: map['exercise_measurement_flag'] ?? 0,
       exerciseType: map['exercise_etm_id'] ?? 0,
+      exerciseInstructions: map['exercise_instructions'] as String?,
+      isCustom: (map['exercise_is_custom'] as int? ?? 0) == 1,
     );
   }
 
@@ -63,10 +52,20 @@ class ExerciseModel extends ExerciseEntity {
       exerciseId: json['exercise_id'] ?? 0,
       exerciseName: json['exercise_name'] ?? 'Unknown',
       exerciseImageUrl: json['exercise_image_url'] ?? '',
-      exerciseEquipments: (json['exercise_equipments'] as List?)?.map((e) => e.toString()).toList() ?? [],
-      exerciseBodyParts: (json['exercise_primary_muscle'] as List?)?.map((e) => e.toString()).toList() ?? [],
+      exerciseEquipments:
+          (json['exercise_equipments'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      exerciseBodyParts:
+          (json['exercise_primary_muscle'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
       exerciseMeasurementFlag: json['exercise_measurement_flag'] ?? 0,
       exerciseType: json['exercise_etm_id'] ?? 0,
+      exerciseInstructions: json['exercise_instructions'] as String?,
+      isCustom: (json['exercise_is_custom'] as int? ?? 0) == 1,
     );
   }
 }
