@@ -1,8 +1,13 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:liftup/core/database/user_health_local_data_source.dart';
 import 'package:liftup/core/errors/error_cubit.dart';
+import 'package:liftup/core/services/reminder_service.dart';
 import 'package:liftup/core/session/session_manager.dart';
 import 'package:liftup/core/theme/app_colors.dart';
 import 'package:liftup/core/theme/app_radius.dart';
@@ -14,6 +19,10 @@ import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_event.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_state.dart';
 import 'package:liftup/feature/auth/presentation/pages/login_page.dart';
+import 'package:liftup/feature/home/presentation/bloc/home_cubit.dart';
+import 'package:liftup/feature/profile/presentation/bloc/profile_cubit.dart';
+import 'package:liftup/feature/profile/presentation/pages/data_backup_page.dart';
+import 'package:liftup/injection_container.dart' as di;
 
 class SettingPage extends StatefulWidget {
   const SettingPage({super.key});
@@ -25,59 +34,384 @@ class SettingPage extends StatefulWidget {
 class _SettingPage extends State<SettingPage> {
   bool _notificationsEnabled = true;
   String _selectedLanguage = 'English';
+  String _weightUnit = 'kg';
+  String _measurementUnit = 'cm';
+  int _defaultRestSeconds = 90;
+  int _weekStartDay = 1; // 1 = Mon, 7 = Sun, 6 = Sat
+  bool _workoutReminderEnabled = false;
+  List<int> _workoutReminderDays = [1, 3, 5];
+  TimeOfDay _workoutReminderTime = const TimeOfDay(hour: 18, minute: 0);
+  bool _weightReminderEnabled = false;
+  List<int> _weightReminderDays = [1, 2, 3, 4, 5, 6, 7];
+  TimeOfDay _weightReminderTime = const TimeOfDay(hour: 8, minute: 0);
 
-  Future<void> _confirmLogout() async {
-    final confirmed = await showDialog<bool>(
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  TimeOfDay _parseTime(String? raw, TimeOfDay fallback) {
+    if (raw == null || !raw.contains(':')) return fallback;
+    final parts = raw.split(':');
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null) return fallback;
+    return TimeOfDay(hour: h.clamp(0, 23), minute: m.clamp(0, 59));
+  }
+
+  String _formatTimeStr(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  List<int> _parseDays(String? raw, List<int> fallback) {
+    if (raw == null || raw.trim().isEmpty) return fallback;
+    final parsed = raw
+        .split(',')
+        .map((e) => int.tryParse(e.trim()))
+        .whereType<int>()
+        .where((d) => d >= 1 && d <= 7)
+        .toList();
+    return parsed.isEmpty ? fallback : parsed;
+  }
+
+  Future<void> _loadSettings() async {
+    final userId = (await SessionManager.getUserId()) ?? 1;
+    final effectiveId = userId <= 0 ? 1 : userId;
+    final data = await di.sl<UserHealthLocalDataSource>().getUserSettings(
+      effectiveId,
+    );
+    if (!mounted || data == null) return;
+    setState(() {
+      _weightUnit = (data['us_weight_unit'] as String?) ?? 'kg';
+      _measurementUnit = (data['us_measurement_unit'] as String?) ?? 'cm';
+      _notificationsEnabled =
+          ((data['us_notifications_enabled'] as int?) ?? 1) == 1;
+      _selectedLanguage = (data['us_language'] as String?) ?? 'English';
+      _defaultRestSeconds = (data['us_default_rest_seconds'] as int?) ?? 90;
+      _weekStartDay = (data['us_week_start_day'] as int?) ?? 1;
+      _workoutReminderEnabled =
+          ((data['us_workout_reminder_enabled'] as int?) ?? 0) == 1;
+      _workoutReminderDays = _parseDays(
+        data['us_workout_reminder_days'] as String?,
+        [1, 3, 5],
+      );
+      _workoutReminderTime = _parseTime(
+        data['us_workout_reminder_time'] as String?,
+        const TimeOfDay(hour: 18, minute: 0),
+      );
+      _weightReminderEnabled =
+          ((data['us_weight_reminder_enabled'] as int?) ?? 0) == 1;
+      _weightReminderDays = _parseDays(
+        data['us_weight_reminder_days'] as String?,
+        [1, 2, 3, 4, 5, 6, 7],
+      );
+      _weightReminderTime = _parseTime(
+        data['us_weight_reminder_time'] as String?,
+        const TimeOfDay(hour: 8, minute: 0),
+      );
+    });
+  }
+
+  Future<void> _persistSettings({ThemeMode? overrideThemeMode}) async {
+    final themeMode = overrideThemeMode ?? context.read<ThemeCubit>().state;
+    final userId = (await SessionManager.getUserId()) ?? 1;
+    final effectiveId = userId <= 0 ? 1 : userId;
+    final themeStr = switch (themeMode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+    await di.sl<UserHealthLocalDataSource>().upsertUserSettings(
+      userId: effectiveId,
+      weightUnit: _weightUnit,
+      measurementUnit: _measurementUnit,
+      themeMode: themeStr,
+      notificationsEnabled: _notificationsEnabled,
+      language: _selectedLanguage,
+      defaultRestSeconds: _defaultRestSeconds,
+      weekStartDay: _weekStartDay,
+      workoutReminderEnabled: _workoutReminderEnabled,
+      workoutReminderDays: _workoutReminderDays.join(','),
+      workoutReminderTime: _formatTimeStr(_workoutReminderTime),
+      weightReminderEnabled: _weightReminderEnabled,
+      weightReminderDays: _weightReminderDays.join(','),
+      weightReminderTime: _formatTimeStr(_weightReminderTime),
+    );
+    await ReminderService.instance.syncReminders(
+      masterEnabled: _notificationsEnabled,
+      workoutEnabled: _workoutReminderEnabled,
+      workoutWeekdays: _workoutReminderDays,
+      workoutTime: _workoutReminderTime,
+      weightEnabled: _weightReminderEnabled,
+      weightWeekdays: _weightReminderDays,
+      weightTime: _weightReminderTime,
+    );
+    if (!mounted) return;
+    context.read<ProfileCubit>().loadProfile();
+    context.read<HomeCubit>().loadDashboard();
+  }
+
+  Future<T?> _showOptionBottomSheet<T>({
+    required String title,
+    required String subtitle,
+    required T selectedValue,
+    required List<({T value, String label, String? description})> options,
+  }) {
+    HapticFeedback.selectionClick();
+    return showModalBottomSheet<T>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Log out'),
-        content: const Text('Are you sure you want to log out?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(
-              'Log out',
-              style: TextStyle(color: context.colors.primary),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        final theme = Theme.of(sheetCtx);
+        final isDark = theme.brightness == Brightness.dark;
+        return ClipRRect(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: Container(
+              padding: EdgeInsets.fromLTRB(18.w, 10.h, 18.w, 22.h),
+              decoration: BoxDecoration(
+                color: sheetCtx.app.card.withValues(
+                  alpha: isDark ? 0.94 : 0.97,
+                ),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36.w,
+                        height: 4.h,
+                        decoration: BoxDecoration(
+                          color: sheetCtx.app.border,
+                          borderRadius: BorderRadius.circular(2.r),
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: 14.h),
+                    Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 4.h),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: sheetCtx.app.textSecondary,
+                        height: 1.35,
+                      ),
+                    ),
+                    SizedBox(height: 14.h),
+                    ...options.map((opt) {
+                      final isSelected = opt.value == selectedValue;
+                      return Padding(
+                        padding: EdgeInsets.only(bottom: 8.h),
+                        child: InkWell(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.pop(sheetCtx, opt.value);
+                          },
+                          borderRadius: BorderRadius.circular(14.r),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 14.w,
+                              vertical: 12.h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? AppColors.primary.withValues(alpha: 0.12)
+                                  : theme.colorScheme.surface,
+                              borderRadius: BorderRadius.circular(14.r),
+                              border: Border.all(
+                                color: isSelected
+                                    ? AppColors.primary
+                                    : sheetCtx.app.border,
+                                width: isSelected ? 1.4 : 1,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        opt.label,
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              color: isSelected
+                                                  ? AppColors.primary
+                                                  : null,
+                                            ),
+                                      ),
+                                      if (opt.description != null) ...[
+                                        SizedBox(height: 2.h),
+                                        Text(
+                                          opt.description!,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color:
+                                                    sheetCtx.app.textSecondary,
+                                                fontSize: 11.5.sp,
+                                              ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                if (isSelected)
+                                  HugeIcon(
+                                    icon: HugeIcons.strokeRoundedTick02,
+                                    size: 18.sp,
+                                    color: AppColors.primary,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
+  }
 
-    if (confirmed == true && mounted) {
+  Future<bool> _showConfirmBottomSheet({
+    required String title,
+    required String message,
+    required String confirmLabel,
+    bool isDestructive = false,
+  }) async {
+    HapticFeedback.selectionClick();
+    final res = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        final theme = Theme.of(sheetCtx);
+        final isDark = theme.brightness == Brightness.dark;
+        final actionColor = isDestructive ? AppColors.error : AppColors.primary;
+        return ClipRRect(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: Container(
+              padding: EdgeInsets.fromLTRB(18.w, 10.h, 18.w, 22.h),
+              decoration: BoxDecoration(
+                color: sheetCtx.app.card.withValues(
+                  alpha: isDark ? 0.94 : 0.97,
+                ),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36.w,
+                        height: 4.h,
+                        decoration: BoxDecoration(
+                          color: sheetCtx.app.border,
+                          borderRadius: BorderRadius.circular(2.r),
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: 14.h),
+                    Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 6.h),
+                    Text(
+                      message,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: sheetCtx.app.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                    SizedBox(height: 18.h),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.pop(sheetCtx, false),
+                            style: OutlinedButton.styleFrom(
+                              padding: EdgeInsets.symmetric(vertical: 12.h),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14.r),
+                              ),
+                            ),
+                            child: const Text('Cancel'),
+                          ),
+                        ),
+                        SizedBox(width: 10.w),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: () => Navigator.pop(sheetCtx, true),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: actionColor,
+                              foregroundColor: Colors.white,
+                              padding: EdgeInsets.symmetric(vertical: 12.h),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14.r),
+                              ),
+                            ),
+                            child: Text(confirmLabel),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    return res ?? false;
+  }
+
+  Future<void> _confirmLogout() async {
+    final confirmed = await _showConfirmBottomSheet(
+      title: 'Log out',
+      message:
+          'You will be signed out of your account. Your local workout history remains safely stored on this device.',
+      confirmLabel: 'Log out',
+    );
+    if (confirmed && mounted) {
       context.read<AuthBloc>().add(AuthLogoutRequested());
     }
   }
 
   Future<void> _confirmDeleteAccount() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Account'),
-        content: const Text(
+    final confirmed = await _showConfirmBottomSheet(
+      title: 'Delete Account',
+      message:
           'This will permanently delete your account and profile data. This action cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(
-              'Delete',
-              style: TextStyle(color: context.colors.error),
-            ),
-          ),
-        ],
-      ),
+      confirmLabel: 'Delete',
+      isDestructive: true,
     );
-
-    if (confirmed == true && mounted) {
+    if (confirmed && mounted) {
       final userId = await SessionManager.getUserId();
       if (!mounted) return;
       context.read<AuthBloc>().add(
@@ -86,36 +420,388 @@ class _SettingPage extends State<SettingPage> {
     }
   }
 
-  Future<void> _pickLanguage() async {
-    const languages = ['English', 'Spanish', 'Hindi'];
-    final picked = await showDialog<String>(
+  Future<void> _pickWeightUnit() async {
+    final picked = await _showOptionBottomSheet<String>(
+      title: 'Weight Unit',
+      subtitle:
+          'Used for body weight, workout loads, plate calculator, and PR charts. Existing records are converted automatically.',
+      selectedValue: _weightUnit,
+      options: const [
+        (
+          value: 'kg',
+          label: 'Kilograms (kg)',
+          description: 'Metric weight standard',
+        ),
+        (
+          value: 'lbs',
+          label: 'Pounds (lbs)',
+          description: 'Imperial weight standard',
+        ),
+      ],
+    );
+    if (picked != null && mounted) {
+      setState(() => _weightUnit = picked);
+      await _persistSettings();
+    }
+  }
+
+  Future<void> _pickMeasurementUnit() async {
+    final picked = await _showOptionBottomSheet<String>(
+      title: 'Measurement Unit',
+      subtitle:
+          'Used across waist, chest, arms, thighs, and other body tracking charts.',
+      selectedValue: _measurementUnit,
+      options: const [
+        (
+          value: 'cm',
+          label: 'Centimeters (cm)',
+          description: 'Metric body measurements',
+        ),
+        (
+          value: 'in',
+          label: 'Inches (in)',
+          description: 'Imperial body measurements',
+        ),
+      ],
+    );
+    if (picked != null && mounted) {
+      setState(() => _measurementUnit = picked);
+      await _persistSettings();
+    }
+  }
+
+  Future<void> _pickDefaultRestTime() async {
+    HapticFeedback.selectionClick();
+    const presets = [30, 60, 90, 120, 180];
+    final customController = TextEditingController(
+      text: _defaultRestSeconds.toString(),
+    );
+    String? errorText;
+
+    final picked = await showModalBottomSheet<int>(
       context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Select Language'),
-        children: languages
-            .map(
-              (lang) => SimpleDialogOption(
-                onPressed: () => Navigator.pop(dialogContext, lang),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(lang),
-                    if (lang == _selectedLanguage)
-                      HugeIcon(
-                        icon: HugeIcons.strokeRoundedTick02,
-                        size: 18.sp,
-                        color: context.colors.primary,
-                      ),
-                  ],
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        final theme = Theme.of(sheetCtx);
+        final isDark = theme.brightness == Brightness.dark;
+        return StatefulBuilder(
+          builder: (ctx, setModalState) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(sheetCtx).viewInsets.bottom,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                child: Container(
+                  padding: EdgeInsets.fromLTRB(18.w, 10.h, 18.w, 22.h),
+                  decoration: BoxDecoration(
+                    color: sheetCtx.app.card.withValues(
+                      alpha: isDark ? 0.94 : 0.97,
+                    ),
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(24.r),
+                    ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 36.w,
+                            height: 4.h,
+                            decoration: BoxDecoration(
+                              color: sheetCtx.app.border,
+                              borderRadius: BorderRadius.circular(2.r),
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: 14.h),
+                        Text(
+                          'Default Rest Time',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(height: 4.h),
+                        Text(
+                          'Applied automatically to new exercises. Existing routines keep their custom rest timers.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: sheetCtx.app.textSecondary,
+                            height: 1.35,
+                          ),
+                        ),
+                        SizedBox(height: 14.h),
+                        Wrap(
+                          spacing: 8.w,
+                          runSpacing: 8.h,
+                          children: presets.map((sec) {
+                            final selected = sec == _defaultRestSeconds;
+                            return ChoiceChip(
+                              label: Text('${sec}s'),
+                              selected: selected,
+                              onSelected: (_) {
+                                HapticFeedback.selectionClick();
+                                Navigator.pop(sheetCtx, sec);
+                              },
+                            );
+                          }).toList(),
+                        ),
+                        SizedBox(height: 14.h),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: customController,
+                                keyboardType: TextInputType.number,
+                                decoration: InputDecoration(
+                                  labelText: 'Custom duration (seconds)',
+                                  suffixText: 's',
+                                  errorText: errorText,
+                                  filled: true,
+                                  fillColor: theme.colorScheme.surface,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14.r),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: 10.w),
+                            SizedBox(
+                              height: 52.h,
+                              child: ElevatedButton(
+                                onPressed: () {
+                                  final v = int.tryParse(
+                                    customController.text.trim(),
+                                  );
+                                  if (v == null || v < 10 || v > 600) {
+                                    setModalState(
+                                      () => errorText = '10–600s',
+                                    );
+                                    return;
+                                  }
+                                  HapticFeedback.lightImpact();
+                                  Navigator.pop(sheetCtx, v);
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14.r),
+                                  ),
+                                ),
+                                child: const Text('Apply'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            )
-            .toList(),
+            ),
+          ),
+        );
+      },
+    );
+    customController.dispose();
+    if (picked != null && mounted) {
+      setState(() => _defaultRestSeconds = picked);
+      await _persistSettings();
+    }
+  }
+
+  Future<void> _pickWeekStartDay() async {
+    final picked = await _showOptionBottomSheet<int>(
+      title: 'Week Start Day',
+      subtitle:
+          'Controls when your weekly workout goal, streaks, activity strip, and muscle volume reset.',
+      selectedValue: _weekStartDay,
+      options: const [
+        (
+          value: 1,
+          label: 'Monday',
+          description: 'Standard Monday – Sunday training week',
+        ),
+        (
+          value: 7,
+          label: 'Sunday',
+          description: 'Calendar Sunday – Saturday week',
+        ),
+        (
+          value: 6,
+          label: 'Saturday',
+          description: 'Weekend-start training week',
+        ),
+      ],
+    );
+    if (picked != null && mounted) {
+      setState(() => _weekStartDay = picked);
+      await _persistSettings();
+    }
+  }
+
+  String _weekStartLabel(int day) => switch (day) {
+    7 => 'Sunday',
+    6 => 'Saturday',
+    _ => 'Monday',
+  };
+
+  Future<void> _configureReminder({required bool isWorkout}) async {
+    bool enabled = isWorkout ? _workoutReminderEnabled : _weightReminderEnabled;
+    final days = List<int>.from(
+      isWorkout ? _workoutReminderDays : _weightReminderDays,
+    );
+    TimeOfDay time = isWorkout ? _workoutReminderTime : _weightReminderTime;
+    const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: context.app.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.lg.r),
+        ),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.all(20.w),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      isWorkout ? 'Workout Reminders' : 'Weigh-In Reminders',
+                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Switch.adaptive(
+                      value: enabled,
+                      activeTrackColor: context.colors.primary,
+                      onChanged: (v) async {
+                        if (v) {
+                          final granted = await ReminderService.instance
+                              .requestPermission();
+                          if (!granted) {
+                            if (ctx.mounted) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Notification permission denied. Enable it in device settings.',
+                                  ),
+                                ),
+                              );
+                            }
+                            return;
+                          }
+                        }
+                        setModalState(() => enabled = v);
+                      },
+                    ),
+                  ],
+                ),
+                SizedBox(height: 12.h),
+                Wrap(
+                  spacing: 6.w,
+                  children: List.generate(7, (idx) {
+                    final dayNum = idx + 1;
+                    final selected = days.contains(dayNum);
+                    return ChoiceChip(
+                      label: Text(dayLabels[idx]),
+                      selected: selected,
+                      onSelected: (_) {
+                        setModalState(() {
+                          if (selected) {
+                            days.remove(dayNum);
+                          } else {
+                            days.add(dayNum);
+                          }
+                        });
+                      },
+                    );
+                  }),
+                ),
+                SizedBox(height: 12.h),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Reminder Time'),
+                  trailing: Text(
+                    time.format(ctx),
+                    style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onTap: () async {
+                    final picked = await showTimePicker(
+                      context: ctx,
+                      initialTime: time,
+                    );
+                    if (picked != null) {
+                      setModalState(() => time = picked);
+                    }
+                  },
+                ),
+                SizedBox(height: 12.h),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(sheetCtx, true),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Save Reminder'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
 
+    if (saved == true && mounted) {
+      setState(() {
+        if (isWorkout) {
+          _workoutReminderEnabled = enabled;
+          _workoutReminderDays = days;
+          _workoutReminderTime = time;
+        } else {
+          _weightReminderEnabled = enabled;
+          _weightReminderDays = days;
+          _weightReminderTime = time;
+        }
+      });
+      await _persistSettings();
+    }
+  }
+
+  Future<void> _pickLanguage() async {
+    final picked = await _showOptionBottomSheet<String>(
+      title: 'App Language',
+      subtitle: 'Choose your preferred language for labels and guidance.',
+      selectedValue: _selectedLanguage,
+      options: const [
+        (value: 'English', label: 'English', description: 'Default'),
+        (value: 'Spanish', label: 'Spanish', description: 'Español'),
+        (value: 'Hindi', label: 'Hindi', description: 'हिन्दी'),
+      ],
+    );
     if (picked != null && mounted) {
       setState(() => _selectedLanguage = picked);
+      await _persistSettings();
     }
   }
 
@@ -206,9 +892,12 @@ class _SettingPage extends State<SettingPage> {
                           label: 'System',
                           mode: ThemeMode.system,
                           isSelected: currentMode == ThemeMode.system,
-                          onTap: () => context.read<ThemeCubit>().setThemeMode(
-                            ThemeMode.system,
-                          ),
+                          onTap: () {
+                            context.read<ThemeCubit>().setThemeMode(
+                              ThemeMode.system,
+                            );
+                            _persistSettings(overrideThemeMode: ThemeMode.system);
+                          },
                         ),
                       ),
                       SizedBox(width: 12.w),
@@ -217,9 +906,12 @@ class _SettingPage extends State<SettingPage> {
                           label: 'Light',
                           mode: ThemeMode.light,
                           isSelected: currentMode == ThemeMode.light,
-                          onTap: () => context.read<ThemeCubit>().setThemeMode(
-                            ThemeMode.light,
-                          ),
+                          onTap: () {
+                            context.read<ThemeCubit>().setThemeMode(
+                              ThemeMode.light,
+                            );
+                            _persistSettings(overrideThemeMode: ThemeMode.light);
+                          },
                         ),
                       ),
                       SizedBox(width: 12.w),
@@ -228,9 +920,12 @@ class _SettingPage extends State<SettingPage> {
                           label: 'Dark',
                           mode: ThemeMode.dark,
                           isSelected: currentMode == ThemeMode.dark,
-                          onTap: () => context.read<ThemeCubit>().setThemeMode(
-                            ThemeMode.dark,
-                          ),
+                          onTap: () {
+                            context.read<ThemeCubit>().setThemeMode(
+                              ThemeMode.dark,
+                            );
+                            _persistSettings(overrideThemeMode: ThemeMode.dark);
+                          },
                         ),
                       ),
                     ],
@@ -250,13 +945,133 @@ class _SettingPage extends State<SettingPage> {
                       trailing: Switch.adaptive(
                         value: _notificationsEnabled,
                         activeTrackColor: context.colors.primary,
-                        onChanged: (val) {
+                        onChanged: (val) async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          if (val) {
+                            final granted = await ReminderService.instance
+                                .requestPermission();
+                            if (!granted) {
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Notification permission denied.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+                          }
+                          if (!mounted) return;
                           setState(() => _notificationsEnabled = val);
+                          await _persistSettings();
                         },
                       ),
+                      onTap: () async {
+                        final next = !_notificationsEnabled;
+                        if (next) {
+                          final granted = await ReminderService.instance
+                              .requestPermission();
+                          if (!granted) return;
+                        }
+                        setState(() => _notificationsEnabled = next);
+                        await _persistSettings();
+                      },
+                    ),
+                    Divider(height: 1, color: context.app.border),
+                    _SettingsTile(
+                      icon: HugeIcons.strokeRoundedWeightScale01,
+                      title: 'Weight Unit',
+                      trailing: Text(
+                        _weightUnit.toUpperCase(),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.app.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onTap: _pickWeightUnit,
+                    ),
+                    Divider(height: 1, color: context.app.border),
+                    _SettingsTile(
+                      icon: HugeIcons.strokeRoundedRuler,
+                      title: 'Measurement Unit',
+                      trailing: Text(
+                        _measurementUnit.toUpperCase(),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.app.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onTap: _pickMeasurementUnit,
+                    ),
+                    Divider(height: 1, color: context.app.border),
+                    _SettingsTile(
+                      icon: HugeIcons.strokeRoundedTimer02,
+                      title: 'Default Rest Time',
+                      trailing: Text(
+                        '${_defaultRestSeconds}s',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.app.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onTap: _pickDefaultRestTime,
+                    ),
+                    Divider(height: 1, color: context.app.border),
+                    _SettingsTile(
+                      icon: HugeIcons.strokeRoundedCalendar03,
+                      title: 'Week Start Day',
+                      trailing: Text(
+                        _weekStartLabel(_weekStartDay),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.app.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onTap: _pickWeekStartDay,
+                    ),
+                    Divider(height: 1, color: context.app.border),
+                    _SettingsTile(
+                      icon: HugeIcons.strokeRoundedDumbbell01,
+                      title: 'Workout Reminders',
+                      trailing: Text(
+                        _workoutReminderEnabled
+                            ? _workoutReminderTime.format(context)
+                            : 'Off',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.app.textSecondary,
+                        ),
+                      ),
+                      onTap: () => _configureReminder(isWorkout: true),
+                    ),
+                    Divider(height: 1, color: context.app.border),
+                    _SettingsTile(
+                      icon: HugeIcons.strokeRoundedClock01,
+                      title: 'Weigh-In Reminders',
+                      trailing: Text(
+                        _weightReminderEnabled
+                            ? _weightReminderTime.format(context)
+                            : 'Off',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.app.textSecondary,
+                        ),
+                      ),
+                      onTap: () => _configureReminder(isWorkout: false),
+                    ),
+                    Divider(height: 1, color: context.app.border),
+                    _SettingsTile(
+                      icon: HugeIcons.strokeRoundedDatabaseExport,
+                      title: 'Data & Backup',
+                      trailing: HugeIcon(
+                        icon: HugeIcons.strokeRoundedArrowRight01,
+                        size: 18.sp,
+                        color: context.app.textSecondary,
+                      ),
                       onTap: () {
-                        setState(
-                          () => _notificationsEnabled = !_notificationsEnabled,
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const DataBackupPage(),
+                          ),
                         );
                       },
                     ),

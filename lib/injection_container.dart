@@ -2,6 +2,7 @@ import 'package:get_it/get_it.dart';
 import 'package:liftup/core/database/db_helper.dart';
 import 'package:liftup/core/database/user_health_local_data_source.dart';
 import 'package:liftup/core/errors/error_cubit.dart';
+import 'package:liftup/core/services/backup_service.dart';
 import 'package:liftup/core/services/firebase_auth_service.dart';
 import 'package:liftup/core/services/firestore_service.dart';
 import 'package:liftup/core/theme/theme_cubit.dart';
@@ -20,6 +21,10 @@ import 'package:liftup/feature/onboarding/data/repositories/ai_workout_repositor
 import 'package:liftup/feature/onboarding/data/services/ai_workout_service.dart';
 import 'package:liftup/feature/onboarding/domain/repositories/ai_workout_repository.dart';
 import 'package:liftup/feature/onboarding/presentation/cubit/onboarding_cubit.dart';
+import 'package:liftup/feature/profile/data/datasources/profile_local_data_source.dart';
+import 'package:liftup/feature/profile/data/repositories/profile_repository_impl.dart';
+import 'package:liftup/feature/profile/domain/repositories/profile_repository.dart';
+import 'package:liftup/feature/profile/presentation/bloc/profile_cubit.dart';
 import 'package:liftup/feature/workout/data/datasources/local/exercise_local_data_source.dart';
 import 'package:liftup/feature/workout/data/datasources/local/routine_local_data_source.dart';
 import 'package:liftup/feature/workout/data/datasources/remote/exercise_remote_data_source.dart';
@@ -123,6 +128,19 @@ Future<void> init() async {
   sl.registerLazySingleton(() => FilterExerciseUsecase());
   sl.registerLazySingleton(() => GetRoutineUsecase(sl()));
   sl.registerLazySingleton(() => GetRoutineDetailUsecase(sl()));
+
+  // Profile
+  sl.registerLazySingleton<ProfileLocalDataSource>(
+    () => ProfileLocalDataSourceImpl(
+      dbHelper: sl(),
+      healthLocalDataSource: sl(),
+    ),
+  );
+  sl.registerLazySingleton<ProfileRepository>(
+    () => ProfileRepositoryImpl(localDataSource: sl()),
+  );
+  sl.registerFactory(() => ProfileCubit(sl()));
+  sl.registerLazySingleton(() => BackupService(dbHelper: sl()));
 
   // External
   sl.registerLazySingleton(() => http.Client());
