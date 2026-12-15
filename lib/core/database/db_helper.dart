@@ -31,8 +31,69 @@ class DBHelper {
       onCreate: createTables,
       onOpen: (db) async {
         await db.execute('PRAGMA foreign_keys = ON;');
+        await _ensureUserSettingsColumns(db);
       },
     );
+  }
+
+  static Future<void> _ensureUserSettingsColumns(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS tb_progress_photo (
+        pp_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sync_id TEXT,
+        pp_user_id INTEGER NOT NULL,
+        pp_category TEXT NOT NULL DEFAULT 'Front',
+        pp_file_path TEXT NOT NULL,
+        pp_taken_at TEXT NOT NULL,
+        pp_notes TEXT,
+        pp_is_private INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        deleted_at TEXT
+      )
+    ''');
+    final cols = await db.rawQuery('PRAGMA table_info(tb_user_settings)');
+    final names = cols.map((r) => r['name']?.toString()).toSet();
+    if (!names.contains('us_goal_weight_kg')) {
+      await db.execute(
+        'ALTER TABLE tb_user_settings ADD COLUMN us_goal_weight_kg REAL',
+      );
+    }
+    if (!names.contains('us_measurement_unit')) {
+      await db.execute(
+        "ALTER TABLE tb_user_settings ADD COLUMN us_measurement_unit TEXT NOT NULL DEFAULT 'cm'",
+      );
+    }
+    if (!names.contains('us_workout_reminder_enabled')) {
+      await db.execute(
+        'ALTER TABLE tb_user_settings ADD COLUMN us_workout_reminder_enabled INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    if (!names.contains('us_workout_reminder_days')) {
+      await db.execute(
+        "ALTER TABLE tb_user_settings ADD COLUMN us_workout_reminder_days TEXT NOT NULL DEFAULT '1,3,5'",
+      );
+    }
+    if (!names.contains('us_workout_reminder_time')) {
+      await db.execute(
+        "ALTER TABLE tb_user_settings ADD COLUMN us_workout_reminder_time TEXT NOT NULL DEFAULT '18:00'",
+      );
+    }
+    if (!names.contains('us_weight_reminder_enabled')) {
+      await db.execute(
+        'ALTER TABLE tb_user_settings ADD COLUMN us_weight_reminder_enabled INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    if (!names.contains('us_weight_reminder_days')) {
+      await db.execute(
+        "ALTER TABLE tb_user_settings ADD COLUMN us_weight_reminder_days TEXT NOT NULL DEFAULT '1,2,3,4,5,6,7'",
+      );
+    }
+    if (!names.contains('us_weight_reminder_time')) {
+      await db.execute(
+        "ALTER TABLE tb_user_settings ADD COLUMN us_weight_reminder_time TEXT NOT NULL DEFAULT '08:00'",
+      );
+    }
   }
 
   @visibleForTesting
@@ -306,6 +367,7 @@ class DBHelper {
         sync_id TEXT,
         us_user_id INTEGER NOT NULL UNIQUE,
         us_weight_unit TEXT NOT NULL DEFAULT 'kg',
+        us_measurement_unit TEXT NOT NULL DEFAULT 'cm',
         us_distance_unit TEXT NOT NULL DEFAULT 'km',
         us_theme_mode TEXT NOT NULL DEFAULT 'system',
         us_notifications_enabled INTEGER NOT NULL DEFAULT 1,
@@ -313,6 +375,29 @@ class DBHelper {
         us_default_rest_seconds INTEGER NOT NULL DEFAULT 90,
         us_weekly_goal INTEGER NOT NULL DEFAULT 4,
         us_week_start_day INTEGER NOT NULL DEFAULT 1,
+        us_goal_weight_kg REAL,
+        us_workout_reminder_enabled INTEGER NOT NULL DEFAULT 0,
+        us_workout_reminder_days TEXT NOT NULL DEFAULT '1,3,5',
+        us_workout_reminder_time TEXT NOT NULL DEFAULT '18:00',
+        us_weight_reminder_enabled INTEGER NOT NULL DEFAULT 0,
+        us_weight_reminder_days TEXT NOT NULL DEFAULT '1,2,3,4,5,6,7',
+        us_weight_reminder_time TEXT NOT NULL DEFAULT '08:00',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        deleted_at TEXT
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS tb_progress_photo (
+        pp_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sync_id TEXT,
+        pp_user_id INTEGER NOT NULL,
+        pp_category TEXT NOT NULL DEFAULT 'Front',
+        pp_file_path TEXT NOT NULL,
+        pp_taken_at TEXT NOT NULL,
+        pp_notes TEXT,
+        pp_is_private INTEGER NOT NULL DEFAULT 1,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
         deleted_at TEXT

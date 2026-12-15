@@ -15,6 +15,7 @@ import 'package:liftup/feature/home/presentation/bloc/home_cubit.dart';
 import 'package:liftup/feature/home/presentation/pages/home_layout_page.dart';
 import 'package:liftup/feature/auth/presentation/pages/login_page.dart';
 import 'package:liftup/feature/onboarding/presentation/pages/onboarding_page.dart';
+import 'package:liftup/feature/profile/presentation/bloc/profile_cubit.dart';
 import 'package:liftup/feature/workout/presentation/bloc/exercise/exercise_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_detail_bloc.dart';
@@ -48,6 +49,7 @@ class MyApp extends StatelessWidget {
         ),
         BlocProvider(create: (_) => di.sl<AuthBloc>()),
         BlocProvider(create: (_) => di.sl<HomeCubit>()),
+        BlocProvider(create: (_) => di.sl<ProfileCubit>()),
         BlocProvider(create: (_) => di.sl<ExerciseBloc>()),
         BlocProvider(create: (_) => di.sl<RoutineBloc>()),
         BlocProvider(create: (_) => di.sl<RoutineDetailBloc>()),

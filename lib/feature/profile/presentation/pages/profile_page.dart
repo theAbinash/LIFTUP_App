@@ -6,16 +6,16 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 import 'package:liftup/core/errors/error_cubit.dart';
 import 'package:liftup/core/theme/app_colors.dart';
-import 'package:liftup/core/theme/app_radius.dart';
 import 'package:liftup/core/theme/theme_extensions.dart';
 import 'package:liftup/core/widgets/app_loading_view.dart';
 import 'package:liftup/core/widgets/app_scaffold.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_state.dart';
 import 'package:liftup/feature/auth/presentation/pages/login_page.dart';
+import 'package:liftup/feature/profile/presentation/bloc/profile_cubit.dart';
 import 'package:liftup/feature/profile/presentation/pages/editProfile_page.dart';
 import 'package:liftup/feature/profile/presentation/pages/setting_page.dart';
-import 'package:liftup/feature/profile/presentation/widgets/workout_streak_card.dart';
+import 'package:liftup/feature/profile/presentation/widgets/profile_tabs_content.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -28,6 +28,12 @@ class _ProfilePage extends State<ProfilePage> {
   int _selectedTabIndex = 1; // Default to 'Statistic' like reference
 
   final List<String> _tabs = const ['Training', 'Statistic', 'Challenges'];
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<ProfileCubit>().loadProfile();
+  }
 
   String _formatJoinedDate(DateTime? createdAt) {
     if (createdAt == null) return 'Joined recently';
@@ -368,9 +374,11 @@ class _ProfilePage extends State<ProfilePage> {
                 // Selected Tab Content
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 20.w),
-                  child: _selectedTabIndex == 1
-                      ? const WorkoutStreakCard()
-                      : _ProfileTabCard(selectedIndex: _selectedTabIndex),
+                  child: switch (_selectedTabIndex) {
+                    0 => const ProfileTrainingTab(),
+                    1 => const ProfileStatisticTab(),
+                    _ => const ProfileChallengesTab(),
+                  },
                 ),
 
                 SizedBox(height: 24.h),
@@ -404,79 +412,6 @@ class _BannerCircleButton extends StatelessWidget {
           border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
         ),
         child: child,
-      ),
-    );
-  }
-}
-
-class _ProfileTabCard extends StatelessWidget {
-  final int selectedIndex;
-
-  const _ProfileTabCard({required this.selectedIndex});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    final (icon, title, subtitle) = switch (selectedIndex) {
-      0 => (
-        HugeIcons.strokeRoundedDumbbell01,
-        'Training Overview',
-        'Your active routines and weekly split will appear here.',
-      ),
-      1 => (
-        HugeIcons.strokeRoundedAnalytics01,
-        'Workout Statistics',
-        'Track your volume, consistency, and personal records.',
-      ),
-      _ => (
-        HugeIcons.strokeRoundedAward01,
-        'Challenges & Milestones',
-        'Stay consistent to unlock streaks and fitness milestones.',
-      ),
-    };
-
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(20.w),
-      decoration: BoxDecoration(
-        color: context.app.card,
-        borderRadius: BorderRadius.circular(AppRadius.lg.r),
-        border: Border.all(color: context.app.border),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 48.w,
-            height: 48.w,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: context.colors.primary.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: HugeIcon(
-              icon: icon,
-              size: 24.sp,
-              color: context.colors.primary,
-            ),
-          ),
-          SizedBox(height: 12.h),
-          Text(
-            title,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          SizedBox(height: 6.h),
-          Text(
-            subtitle,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: context.app.textSecondary,
-              fontSize: 13.sp,
-            ),
-          ),
-        ],
       ),
     );
   }

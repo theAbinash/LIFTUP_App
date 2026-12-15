@@ -45,5 +45,9 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>LiftUp uses the camera to capture private progress photos stored locally on your device.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>LiftUp accesses your photo library so you can import private progress photos stored locally on your device.</string>
 </dict>
 </plist>
