@@ -11,8 +11,10 @@ import 'package:liftup/core/utils/constants.dart';
 import 'package:liftup/feature/auth/data/repositories/auth_repository_impl.dart';
 import 'package:liftup/firebase_options.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
+import 'package:liftup/feature/home/presentation/bloc/home_cubit.dart';
 import 'package:liftup/feature/home/presentation/pages/home_layout_page.dart';
 import 'package:liftup/feature/auth/presentation/pages/login_page.dart';
+import 'package:liftup/feature/onboarding/presentation/pages/onboarding_page.dart';
 import 'package:liftup/feature/workout/presentation/bloc/exercise/exercise_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_detail_bloc.dart';
@@ -45,6 +47,7 @@ class MyApp extends StatelessWidget {
               : ThemeCubit(di.sl()),
         ),
         BlocProvider(create: (_) => di.sl<AuthBloc>()),
+        BlocProvider(create: (_) => di.sl<HomeCubit>()),
         BlocProvider(create: (_) => di.sl<ExerciseBloc>()),
         BlocProvider(create: (_) => di.sl<RoutineBloc>()),
         BlocProvider(create: (_) => di.sl<RoutineDetailBloc>()),
@@ -98,9 +101,14 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!mounted) return;
 
     if (userId != null) {
+      final onboarded = await SessionManager.hasCompletedOnboarding();
+      if (!mounted) return;
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (_) => const HomeLayoutPage()),
+        MaterialPageRoute(
+          builder: (_) =>
+              onboarded ? const HomeLayoutPage() : const OnboardingPage(),
+        ),
       );
     } else {
       Navigator.pushReplacement(

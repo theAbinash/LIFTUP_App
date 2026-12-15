@@ -1,26 +1,42 @@
 import 'package:liftup/feature/workout/domain/entities/exercise_entity.dart';
 
 class FilterExerciseUsecase {
+  List<ExerciseEntity> call(
+    List<ExerciseEntity> exercises, {
+    String searchQuery = '',
+    List<String> equipments = const [],
+    List<String> muscles = const [],
+    List<int> trackingTypes = const [],
+  }) {
+    final query = searchQuery.trim().toLowerCase();
+    final eqLower = equipments.map((e) => e.toLowerCase()).toSet();
+    final muscleLower = muscles.map((m) => m.toLowerCase()).toSet();
 
-  List<ExerciseEntity> call (
-    List<ExerciseEntity> exercise,
-    {
-      String searchQuery = "",
-      List<String> equipments = const [],
-      List<String> muscles = const [],
-    }
-  ) {
-    return exercise.where((exercise) {
-      final matchesSearch = exercise.exerciseName.toLowerCase()
-          .contains(searchQuery.toLowerCase());
+    return exercises.where((exercise) {
+      final matchesSearch =
+          query.isEmpty ||
+          exercise.exerciseName.toLowerCase().contains(query);
 
-      final matchesEquipment = equipments.isEmpty ||
-          exercise.exerciseEquipments.any((e) => equipments.contains(e));
+      final matchesEquipment =
+          eqLower.isEmpty ||
+          exercise.exerciseEquipments.any(
+            (e) => eqLower.contains(e.toLowerCase()),
+          );
 
-      final matchesMuscle = muscles.isEmpty ||
-          exercise.exerciseBodyParts.any((m) => muscles.contains(m));
+      final matchesMuscle =
+          muscleLower.isEmpty ||
+          exercise.exerciseBodyParts.any(
+            (m) => muscleLower.contains(m.toLowerCase()),
+          );
 
-      return matchesSearch && matchesEquipment && matchesMuscle;
+      final matchesTrackingType =
+          trackingTypes.isEmpty ||
+          trackingTypes.contains(exercise.exerciseType);
+
+      return matchesSearch &&
+          matchesEquipment &&
+          matchesMuscle &&
+          matchesTrackingType;
     }).toList();
   }
 }

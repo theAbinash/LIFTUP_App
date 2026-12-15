@@ -86,3 +86,5 @@ ExportOptions.plist
 **/.kotlin/
 Thumbs.db
 desktop.ini
+
+env.json

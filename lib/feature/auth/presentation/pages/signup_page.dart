@@ -17,6 +17,7 @@ import 'package:liftup/feature/auth/presentation/bloc/auth_event.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_state.dart';
 import 'package:liftup/feature/auth/presentation/pages/login_page.dart';
 import 'package:liftup/feature/home/presentation/pages/home_layout_page.dart';
+import 'package:liftup/feature/onboarding/presentation/pages/onboarding_page.dart';
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
@@ -111,10 +112,14 @@ class _RegistrationPage extends State<SignupPage> {
             if (state.user.id != null) {
               await SessionManager.saveUserId(state.user.id!);
             }
+            final onboarded = await SessionManager.hasCompletedOnboarding();
             if (!context.mounted) return;
             Navigator.pushAndRemoveUntil(
               context,
-              MaterialPageRoute(builder: (_) => const HomeLayoutPage()),
+              MaterialPageRoute(
+                builder: (_) =>
+                    onboarded ? const HomeLayoutPage() : const OnboardingPage(),
+              ),
               (route) => false,
             );
           } else if (state is AuthFailure) {

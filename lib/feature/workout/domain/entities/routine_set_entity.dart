@@ -1,5 +1,6 @@
 class RoutineSetEntity {
   int? setId;
+  int? workoutSetId;
   int? setRoutineDetailId;
   int setCount;
   double? setWeight;
@@ -17,6 +18,7 @@ class RoutineSetEntity {
 
   RoutineSetEntity({
     this.setId,
+    this.workoutSetId,
     this.setRoutineDetailId,
     required this.setCount,
     this.setWeight,

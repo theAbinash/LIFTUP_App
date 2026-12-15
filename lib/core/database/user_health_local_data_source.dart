@@ -109,13 +109,15 @@ class UserHealthLocalDataSource {
     bool notificationsEnabled = true,
     String language = 'English',
     int defaultRestSeconds = 90,
+    int? weeklyGoal,
+    int? weekStartDay,
   }) async {
     final db = await dbHelper.database;
     final now = DateTime.now().toIso8601String();
 
     final existing = await db.query(
       'tb_user_settings',
-      columns: ['us_id'],
+      columns: ['us_id', 'us_weekly_goal', 'us_week_start_day'],
       where: 'us_user_id = ?',
       whereArgs: [userId],
     );
@@ -130,6 +132,8 @@ class UserHealthLocalDataSource {
         'us_notifications_enabled': notificationsEnabled ? 1 : 0,
         'us_language': language,
         'us_default_rest_seconds': defaultRestSeconds,
+        'us_weekly_goal': weeklyGoal ?? 4,
+        'us_week_start_day': weekStartDay ?? 1,
         'created_at': now,
         'updated_at': now,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -143,6 +147,8 @@ class UserHealthLocalDataSource {
           'us_notifications_enabled': notificationsEnabled ? 1 : 0,
           'us_language': language,
           'us_default_rest_seconds': defaultRestSeconds,
+          if (weeklyGoal != null) 'us_weekly_goal': weeklyGoal,
+          if (weekStartDay != null) 'us_week_start_day': weekStartDay,
           'updated_at': now,
           'deleted_at': null,
         },

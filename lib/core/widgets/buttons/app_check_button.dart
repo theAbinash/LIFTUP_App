@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:liftup/core/theme/app_colors.dart';
+import 'package:liftup/core/theme/theme_extensions.dart';
 
 class AppCheckButton extends StatelessWidget {
   final bool value;
@@ -13,40 +17,47 @@ class AppCheckButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(30.r),
-      onTap: () => onChanged?.call(!value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeInOut,
-        width: 28.w,
-        height: 28.w,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: value
-              ? theme.colorScheme.primary
-              : Colors.transparent,
-          border: Border.all(
-            width: 2,
-            color: value
-                ? theme.colorScheme.primary
-                : theme.dividerColor,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        HapticFeedback.lightImpact();
+        onChanged?.call(!value);
+      },
+      child: Padding(
+        padding: EdgeInsets.all(4.w),
+        child: AnimatedContainer(
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          width: 22.w,
+          height: 22.w,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: value ? AppColors.success : Colors.transparent,
+            border: Border.all(
+              width: 1.5,
+              color: value
+                  ? AppColors.success
+                  : context.app.textSecondary.withValues(alpha: 0.45),
+            ),
           ),
-        ),
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          child: value
-              ? const Icon(
-                  Icons.check,
-                  key: ValueKey(true),
-                  size: 16,
-                  color: Colors.white,
-                )
-              : const SizedBox(
-                  key: ValueKey(false),
-                ),
+          alignment: Alignment.center,
+          child: AnimatedSwitcher(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 140),
+            child: value
+                ? HugeIcon(
+                    key: const ValueKey(true),
+                    icon: HugeIcons.strokeRoundedTick02,
+                    size: 13.sp,
+                    color: Colors.white,
+                  )
+                : const SizedBox.shrink(key: ValueKey(false)),
+          ),
         ),
       ),
     );

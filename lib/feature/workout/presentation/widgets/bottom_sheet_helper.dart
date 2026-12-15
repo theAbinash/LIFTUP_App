@@ -7,11 +7,10 @@ Future<void> showCustomBottomSheet(
   String title,
   List<BottomSheetMenu> items,
 ) async {
-  await showModalBottomSheet(
+  await showModalBottomSheet<void>(
     context: context,
-    isScrollControlled: false, // allows full-screen drag
-    backgroundColor: Colors.transparent, // for rounded corners
-    barrierColor: Colors.black.withValues(alpha: 0.5), // dim background
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
     builder: (_) => CustomBottomsheet(title: title, items: items),
   );
 }
