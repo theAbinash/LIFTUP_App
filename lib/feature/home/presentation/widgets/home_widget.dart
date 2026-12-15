@@ -3,17 +3,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:liftup/core/session/session_manager.dart';
 import 'package:liftup/core/theme/app_colors.dart';
 import 'package:liftup/core/theme/app_radius.dart';
 import 'package:liftup/core/theme/theme_extensions.dart';
 import 'package:liftup/core/widgets/app_scaffold.dart';
-import 'package:liftup/feature/home/presentation/widgets/animated_fitness_card.dart';
+import 'package:liftup/feature/home/domain/entities/home_dashboard_entity.dart';
+import 'package:liftup/feature/home/presentation/bloc/home_cubit.dart';
+import 'package:liftup/feature/home/presentation/bloc/home_state.dart';
+import 'package:liftup/feature/home/presentation/widgets/comeback_prompt_card.dart';
+import 'package:liftup/feature/home/presentation/widgets/muscle_recovery_section.dart';
+import 'package:liftup/feature/home/presentation/widgets/pr_highlight_card.dart';
+import 'package:liftup/feature/home/presentation/widgets/quick_weight_log_card.dart';
+import 'package:liftup/feature/home/presentation/widgets/recent_workouts_section.dart';
+import 'package:liftup/feature/home/presentation/widgets/todays_workout_card.dart';
+import 'package:liftup/feature/home/presentation/widgets/weekly_goal_streak_section.dart';
+import 'package:liftup/feature/workout/presentation/pages/workout_history_detail_page.dart';
+import 'package:liftup/feature/workout/presentation/pages/workout_history_page.dart';
 import 'package:liftup/feature/workout/domain/entities/routine_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_exercise_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/routine_set_entity.dart';
+import 'package:liftup/feature/workout/domain/entities/workout_session_entity.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_bloc.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_event.dart';
 import 'package:liftup/feature/workout/presentation/bloc/routine_state.dart';
 import 'package:liftup/feature/workout/presentation/pages/create_routine_page.dart';
 import 'package:liftup/feature/workout/presentation/pages/routine_page.dart';
+import 'package:liftup/feature/workout/presentation/pages/workout_session_page.dart';
 
 class HomeWidget extends StatefulWidget {
   final VoidCallback? onOpenWorkoutTab;
@@ -30,6 +46,153 @@ class _HomeWidgetState extends State<HomeWidget> {
   void initState() {
     super.initState();
     context.read<RoutineBloc>().add(LoadRoutine());
+    context.read<HomeCubit>().loadDashboard();
+  }
+
+  List<RoutineExerciseEntity> _cloneExercises(
+    List<RoutineExerciseEntity> source,
+  ) {
+    return source
+        .map(
+          (ex) => RoutineExerciseEntity(
+            workoutId: ex.workoutId,
+            exerciseId: ex.exerciseId,
+            exerciseName: ex.exerciseName,
+            exerciseImageUrl: ex.exerciseImageUrl,
+            routineID: ex.routineID,
+            routineName: ex.routineName,
+            exerciseNote: ex.exerciseNote,
+            exerciseRestTime: ex.exerciseRestTime,
+            restTimerEnabled: ex.restTimerEnabled,
+            exerciseSeqNo: ex.exerciseSeqNo,
+            supersetGroup: ex.supersetGroup,
+            exerciseType: ex.exerciseType,
+            exerciseBodyParts: List<String>.from(ex.exerciseBodyParts),
+            exerciseEquipments: List<String>.from(ex.exerciseEquipments),
+            setValueList: ex.setValueList
+                .map(
+                  (s) => RoutineSetEntity(
+                    setId: s.setId,
+                    setRoutineDetailId: s.setRoutineDetailId,
+                    setCount: s.setCount,
+                    setWeight: s.setWeight,
+                    setRepsCount: s.setRepsCount,
+                    setDistance: s.setDistance,
+                    setDuration: s.setDuration,
+                    prevSetWeight: s.prevSetWeight,
+                    prevRepsCount: s.prevRepsCount,
+                    prevSetDistance: s.prevSetDistance,
+                    prevSetDuration: s.prevSetDuration,
+                    setType: s.setType,
+                  ),
+                )
+                .toList(),
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> _openWorkoutSession(WorkoutSessionEntity session) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => WorkoutSessionPage(session: session)),
+    );
+    if (!mounted) return;
+    context.read<HomeCubit>().loadDashboard();
+    context.read<RoutineBloc>().add(LoadRoutine());
+  }
+
+  Future<void> _startRoutine(RoutineEntity routine) async {
+    final userId = (await SessionManager.getUserId()) ?? 1;
+    if (!mounted) return;
+    await _openWorkoutSession(
+      WorkoutSessionEntity(
+        workoutSessionId: null,
+        routineId: routine.routineId,
+        routineName: routine.routineName,
+        userId: userId == 0 ? 1 : userId,
+        startTime: DateTime.now(),
+        exerciseList: _cloneExercises(routine.workoutList ?? const []),
+      ),
+    );
+  }
+
+  Future<void> _quickStartEmpty() async {
+    final userId = (await SessionManager.getUserId()) ?? 1;
+    if (!mounted) return;
+    await _openWorkoutSession(
+      WorkoutSessionEntity(
+        workoutSessionId: null,
+        routineId: 0,
+        routineName: 'Empty Workout',
+        userId: userId == 0 ? 1 : userId,
+        startTime: DateTime.now(),
+        exerciseList: [],
+      ),
+    );
+  }
+
+  Future<void> _startComebackWorkout(RoutineEntity? routine) async {
+    if (routine == null) {
+      await _quickStartEmpty();
+      return;
+    }
+    final userId = (await SessionManager.getUserId()) ?? 1;
+    if (!mounted) return;
+    final cloned = _cloneExercises(routine.workoutList ?? const []);
+    final lighterExercises = cloned.map((ex) {
+      final lighterSets = ex.setValueList
+          .take(2)
+          .map((s) {
+            final w = s.setWeight;
+            final reducedWeight = (w != null && w > 0)
+                ? ((w * 0.75) / 2.5).round() * 2.5
+                : w;
+            return RoutineSetEntity(
+              setId: s.setId,
+              setRoutineDetailId: s.setRoutineDetailId,
+              setCount: s.setCount,
+              setWeight: reducedWeight,
+              setRepsCount: s.setRepsCount,
+              setDistance: s.setDistance,
+              setDuration: s.setDuration,
+              prevSetWeight: s.prevSetWeight,
+              prevRepsCount: s.prevRepsCount,
+              prevSetDistance: s.prevSetDistance,
+              prevSetDuration: s.prevSetDuration,
+              setType: s.setType,
+            );
+          })
+          .toList();
+      return RoutineExerciseEntity(
+        workoutId: ex.workoutId,
+        exerciseId: ex.exerciseId,
+        exerciseName: ex.exerciseName,
+        exerciseImageUrl: ex.exerciseImageUrl,
+        routineID: ex.routineID,
+        routineName: ex.routineName,
+        exerciseNote: ex.exerciseNote,
+        exerciseRestTime: ex.exerciseRestTime,
+        restTimerEnabled: ex.restTimerEnabled,
+        exerciseSeqNo: ex.exerciseSeqNo,
+        supersetGroup: ex.supersetGroup,
+        exerciseType: ex.exerciseType,
+        exerciseBodyParts: ex.exerciseBodyParts,
+        exerciseEquipments: ex.exerciseEquipments,
+        setValueList: lighterSets,
+      );
+    }).toList();
+
+    await _openWorkoutSession(
+      WorkoutSessionEntity(
+        workoutSessionId: null,
+        routineId: routine.routineId,
+        routineName: 'Comeback · ${routine.routineName}',
+        userId: userId == 0 ? 1 : userId,
+        startTime: DateTime.now(),
+        exerciseList: lighterExercises,
+      ),
+    );
   }
 
   String _greeting() {
@@ -56,9 +219,16 @@ class _HomeWidgetState extends State<HomeWidget> {
                 ? state.routineList
                 : const <RoutineEntity>[];
 
-            return SingleChildScrollView(
-              padding: EdgeInsets.symmetric(horizontal: 18.w, vertical: 14.h),
-              child: Column(
+            return RefreshIndicator(
+              color: AppColors.primary,
+              onRefresh: () async {
+                context.read<RoutineBloc>().add(LoadRoutine());
+                await context.read<HomeCubit>().loadDashboard();
+              },
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.symmetric(horizontal: 18.w, vertical: 14.h),
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Top Greeting Header
@@ -138,144 +308,161 @@ class _HomeWidgetState extends State<HomeWidget> {
 
                   SizedBox(height: 20.h),
 
-                  // Hero Training Card
-                  Container(
-                    width: double.infinity,
-                    padding: EdgeInsets.all(20.w),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(AppRadius.lg.r),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          AppColors.primary,
-                          AppColors.primary.withValues(alpha: 0.78),
-                        ],
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
+                  // Today's Workout Card + Weekly Goal, Streak & Activity Strip
+                  BlocBuilder<HomeCubit, HomeState>(
+                    builder: (context, homeState) {
+                      final dashboard = homeState is HomeLoaded
+                          ? homeState.dashboard
+                          : null;
+                      final plan =
+                          dashboard?.todayWorkout ?? const TodayWorkoutPlan();
+                      return Column(
+                        children: [
+                          if (homeState is HomeError) ...[
                             Container(
                               padding: EdgeInsets.symmetric(
-                                horizontal: 10.w,
-                                vertical: 4.h,
+                                horizontal: 14.w,
+                                vertical: 10.h,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.18),
-                                borderRadius: BorderRadius.circular(20.r),
-                              ),
-                              child: Text(
-                                "TODAY'S FOCUS",
-                                style: TextStyle(
-                                  fontSize: 10.sp,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                  letterSpacing: 0.8,
+                                color: AppColors.error.withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(14.r),
+                                border: Border.all(
+                                  color: AppColors.error.withValues(
+                                    alpha: 0.35,
+                                  ),
                                 ),
                               ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Could not refresh dashboard stats.',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: AppColors.error,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => context
+                                        .read<HomeCubit>()
+                                        .loadDashboard(),
+                                    child: const Text('Retry'),
+                                  ),
+                                ],
+                              ),
                             ),
-                            HugeIcon(
-                              icon: HugeIcons.strokeRoundedDumbbell01,
-                              size: 24.sp,
-                              color: Colors.white,
-                            ),
+                            SizedBox(height: 12.h),
                           ],
-                        ),
-                        SizedBox(height: 14.h),
-                        Text(
-                          'Ready to Crush\nYour Next Session?',
-                          style: TextStyle(
-                            fontSize: 21.sp,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                            height: 1.25,
-                          ),
-                        ),
-                        SizedBox(height: 6.h),
-                        Text(
-                          'Log every set, track volume, and beat your PRs.',
-                          style: TextStyle(
-                            fontSize: 12.sp,
-                            color: Colors.white.withValues(alpha: 0.85),
-                          ),
-                        ),
-                        SizedBox(height: 16.h),
-                        ElevatedButton.icon(
-                          onPressed: widget.onOpenWorkoutTab,
-                          icon: HugeIcon(
-                            icon: HugeIcons.strokeRoundedPlay,
-                            size: 16.sp,
-                            color: AppColors.primary,
-                          ),
-                          label: Text(
-                            'Start Workout',
-                            style: TextStyle(
-                              fontSize: 13.sp,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
+                          if (dashboard != null &&
+                              dashboard.comebackPrompt.isVisible) ...[
+                            ComebackPromptCard(
+                              prompt: dashboard.comebackPrompt,
+                              onStartComeback: _startComebackWorkout,
+                              onDismiss: () {
+                                context
+                                    .read<HomeCubit>()
+                                    .dismissComebackPrompt();
+                              },
                             ),
+                            SizedBox(height: 14.h),
+                          ],
+                          TodaysWorkoutCard(
+                            plan: plan,
+                            onResumeWorkout: () {
+                              if (plan.activeSession != null) {
+                                _openWorkoutSession(plan.activeSession!);
+                              }
+                            },
+                            onStartRoutine: _startRoutine,
+                            onQuickStartEmpty: _quickStartEmpty,
                           ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: AppColors.primary,
-                            elevation: 0,
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 18.w,
-                              vertical: 10.h,
+                          SizedBox(height: 14.h),
+                          if (dashboard != null) ...[
+                            WeeklyGoalStreakSection(
+                              stats: dashboard.weeklyStats,
+                              onUpdateSettings: (goal, startDay) {
+                                context.read<HomeCubit>().updateWeeklySettings(
+                                  weeklyGoal: goal,
+                                  weekStartDay: startDay,
+                                );
+                              },
                             ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(24.r),
+                            SizedBox(height: 14.h),
+                            QuickWeightLogCard(
+                              summary: dashboard.bodyWeight,
+                              onLogWeight: (weight, unit) => context
+                                  .read<HomeCubit>()
+                                  .logBodyWeight(weight: weight, unit: unit),
                             ),
-                          ),
-                        ),
-                      ],
-                    ),
+                            if (dashboard.muscleRecovery.isNotEmpty) ...[
+                              SizedBox(height: 14.h),
+                              MuscleRecoverySection(
+                                items: dashboard.muscleRecovery,
+                              ),
+                            ],
+                            if (dashboard.prHighlight != null) ...[
+                              SizedBox(height: 14.h),
+                              PrHighlightCard(
+                                highlight: dashboard.prHighlight!,
+                                weightUnit: dashboard.bodyWeight.weightUnit,
+                                onTap: () async {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => WorkoutHistoryDetailPage(
+                                        workoutSessionId: dashboard
+                                            .prHighlight!
+                                            .workoutSessionId,
+                                      ),
+                                    ),
+                                  );
+                                  if (context.mounted) {
+                                    context.read<HomeCubit>().loadDashboard();
+                                  }
+                                },
+                              ),
+                            ],
+                            if (dashboard.recentWorkouts.isNotEmpty) ...[
+                              SizedBox(height: 18.h),
+                              RecentWorkoutsSection(
+                                workouts: dashboard.recentWorkouts,
+                                weightUnit: dashboard.bodyWeight.weightUnit,
+                                onTapWorkout: (sessionId) async {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => WorkoutHistoryDetailPage(
+                                        workoutSessionId: sessionId,
+                                      ),
+                                    ),
+                                  );
+                                  if (context.mounted) {
+                                    context.read<HomeCubit>().loadDashboard();
+                                  }
+                                },
+                                onTapViewAll: () async {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          const WorkoutHistoryPage(),
+                                    ),
+                                  );
+                                  if (context.mounted) {
+                                    context.read<HomeCubit>().loadDashboard();
+                                  }
+                                },
+                              ),
+                            ],
+                          ],
+                        ],
+                      );
+                    },
                   ),
 
                   SizedBox(height: 18.h),
-
-                  // Animated Activity & Capacity Card
-                  const AnimatedFitnessCard(),
-
-                  SizedBox(height: 18.h),
-
-                  // Quick Stats Row
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _StatCard(
-                          icon: HugeIcons.strokeRoundedDumbbell01,
-                          iconColor: AppColors.primary,
-                          label: 'Routines',
-                          value: '${routines.length}',
-                        ),
-                      ),
-                      SizedBox(width: 10.w),
-                      Expanded(
-                        child: _StatCard(
-                          icon: HugeIcons.strokeRoundedTarget02,
-                          iconColor: AppColors.success,
-                          label: 'Weekly Goal',
-                          value: '5 Days',
-                        ),
-                      ),
-                      SizedBox(width: 10.w),
-                      Expanded(
-                        child: _StatCard(
-                          icon: HugeIcons.strokeRoundedActivity01,
-                          iconColor: AppColors.secondary,
-                          label: 'Focus',
-                          value: 'Strength',
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  SizedBox(height: 22.h),
 
                   // Quick Actions
                   Text(
@@ -301,6 +488,7 @@ class _HomeWidgetState extends State<HomeWidget> {
                             );
                             if (context.mounted) {
                               context.read<RoutineBloc>().add(LoadRoutine());
+                              context.read<HomeCubit>().loadDashboard();
                             }
                           },
                         ),
@@ -415,57 +603,10 @@ class _HomeWidgetState extends State<HomeWidget> {
                   SizedBox(height: 16.h),
                 ],
               ),
+              ),
             );
           },
         ),
-      ),
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  final List<List<dynamic>> icon;
-  final Color iconColor;
-  final String label;
-  final String value;
-
-  const _StatCard({
-    required this.icon,
-    required this.iconColor,
-    required this.label,
-    required this.value,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-      decoration: BoxDecoration(
-        color: context.app.card,
-        borderRadius: BorderRadius.circular(AppRadius.lg.r),
-        border: Border.all(color: context.app.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          HugeIcon(icon: icon, size: 18.sp, color: iconColor),
-          SizedBox(height: 10.h),
-          Text(
-            value,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-              fontSize: 15.sp,
-            ),
-          ),
-          SizedBox(height: 2.h),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: context.app.textSecondary,
-              fontSize: 11.sp,
-            ),
-          ),
-        ],
       ),
     );
   }

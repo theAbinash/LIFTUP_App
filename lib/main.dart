@@ -11,6 +11,7 @@ import 'package:liftup/core/utils/constants.dart';
 import 'package:liftup/feature/auth/data/repositories/auth_repository_impl.dart';
 import 'package:liftup/firebase_options.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
+import 'package:liftup/feature/home/presentation/bloc/home_cubit.dart';
 import 'package:liftup/feature/home/presentation/pages/home_layout_page.dart';
 import 'package:liftup/feature/auth/presentation/pages/login_page.dart';
 import 'package:liftup/feature/onboarding/presentation/pages/onboarding_page.dart';
@@ -46,6 +47,7 @@ class MyApp extends StatelessWidget {
               : ThemeCubit(di.sl()),
         ),
         BlocProvider(create: (_) => di.sl<AuthBloc>()),
+        BlocProvider(create: (_) => di.sl<HomeCubit>()),
         BlocProvider(create: (_) => di.sl<ExerciseBloc>()),
         BlocProvider(create: (_) => di.sl<RoutineBloc>()),
         BlocProvider(create: (_) => di.sl<RoutineDetailBloc>()),

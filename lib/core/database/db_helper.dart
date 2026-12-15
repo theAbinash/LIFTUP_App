@@ -311,6 +311,8 @@ class DBHelper {
         us_notifications_enabled INTEGER NOT NULL DEFAULT 1,
         us_language TEXT NOT NULL DEFAULT 'English',
         us_default_rest_seconds INTEGER NOT NULL DEFAULT 90,
+        us_weekly_goal INTEGER NOT NULL DEFAULT 4,
+        us_week_start_day INTEGER NOT NULL DEFAULT 1,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
         deleted_at TEXT
