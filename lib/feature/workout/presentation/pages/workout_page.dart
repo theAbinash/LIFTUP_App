@@ -474,39 +474,44 @@ class _WorkoutWidget extends State<WorkoutWidget> {
                           children: [
                             Row(
                               children: [
-                                GestureDetector(
-                                  onTap: () {
-                                    setState(() {
-                                      if (isCollapsed) {
-                                        _collapsedFolders.remove(
-                                          folder.folderId,
-                                        );
-                                      } else {
-                                        _collapsedFolders.add(folder.folderId);
-                                      }
-                                    });
-                                  },
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        isCollapsed
-                                            ? Icons.folder_outlined
-                                            : Icons.folder_open_outlined,
-                                        color: context.colors.primary,
-                                        size: 20,
-                                      ),
-                                      SizedBox(width: 8.w),
-                                      Text(
-                                        '${folder.name} (${folderRoutines.length})',
-                                        style: TextStyle(
-                                          fontSize: 14.sp,
-                                          fontWeight: FontWeight.w600,
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      setState(() {
+                                        if (isCollapsed) {
+                                          _collapsedFolders.remove(
+                                            folder.folderId,
+                                          );
+                                        } else {
+                                          _collapsedFolders.add(folder.folderId);
+                                        }
+                                      });
+                                    },
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          isCollapsed
+                                              ? Icons.folder_outlined
+                                              : Icons.folder_open_outlined,
+                                          color: context.colors.primary,
+                                          size: 20,
                                         ),
-                                      ),
-                                    ],
+                                        SizedBox(width: 8.w),
+                                        Expanded(
+                                          child: Text(
+                                            '${folder.name} (${folderRoutines.length})',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 14.sp,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                const Spacer(),
                                 PopupMenuButton<String>(
                                   onSelected: (val) async {
                                     if (val == 'rename') {
