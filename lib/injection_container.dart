@@ -12,6 +12,10 @@ import 'package:liftup/feature/auth/domain/repositories/auth_repository.dart';
 import 'package:liftup/feature/auth/domain/usecases/login_usercase.dart';
 import 'package:liftup/feature/auth/domain/usecases/register_usecase.dart';
 import 'package:liftup/feature/auth/presentation/bloc/auth_bloc.dart';
+import 'package:liftup/feature/home/data/datasources/home_local_data_source.dart';
+import 'package:liftup/feature/home/data/repositories/home_repository_impl.dart';
+import 'package:liftup/feature/home/domain/repositories/home_repository.dart';
+import 'package:liftup/feature/home/presentation/bloc/home_cubit.dart';
 import 'package:liftup/feature/onboarding/data/repositories/ai_workout_repository_impl.dart';
 import 'package:liftup/feature/onboarding/data/services/ai_workout_service.dart';
 import 'package:liftup/feature/onboarding/domain/repositories/ai_workout_repository.dart';
@@ -55,6 +59,14 @@ Future<void> init() async {
   sl.registerLazySingleton<UserHealthLocalDataSource>(
     () => UserHealthLocalDataSource(dbHelper: sl()),
   );
+  sl.registerLazySingleton<HomeLocalDataSource>(
+    () => HomeLocalDataSourceImpl(
+      dbHelper: sl(),
+      routineRepository: sl(),
+      routineLocalDataSource: sl(),
+      healthLocalDataSource: sl(),
+    ),
+  );
 
   // Data source - remote
   sl.registerLazySingleton<ExerciseRemoteDataSource>(
@@ -81,6 +93,9 @@ Future<void> init() async {
   sl.registerLazySingleton<RoutineRepository>(
     () => RoutineRepositoryImpl(localDataSource: sl()),
   );
+  sl.registerLazySingleton<HomeRepository>(
+    () => HomeRepositoryImpl(localDataSource: sl()),
+  );
   sl.registerLazySingleton<AiWorkoutRepository>(
     () => AiWorkoutRepositoryImpl(
       aiService: sl(),
@@ -92,6 +107,7 @@ Future<void> init() async {
   //Cubits / Blocs
   sl.registerLazySingleton<ErrorCubit>(() => ErrorCubit());
   sl.registerLazySingleton<ThemeCubit>(() => ThemeCubit(sl()));
+  sl.registerFactory<HomeCubit>(() => HomeCubit(sl()));
   sl.registerFactory<OnboardingCubit>(() => OnboardingCubit(sl()));
   sl.registerFactory<AuthBloc>(() => AuthBloc(sl()));
   sl.registerFactory<ExerciseBloc>(
